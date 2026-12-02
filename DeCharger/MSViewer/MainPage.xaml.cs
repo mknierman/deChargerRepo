@@ -1668,26 +1668,57 @@ namespace MSViewer
                 switch (deserializedSearchSummary.VersionNumber)
                 {
                     case 1:
+                        // Legacy stub: earliest SSR layout. No dedicated migration implemented.
+                        // Fall through to mapping-settings restore with pre-labile defaults.
+                        MigrateWorkspaceFromVersion1(deserializedSearchSummary);
+                        RestoreMappingSettingsFromWorkspace(deserializedSearchSummary);
                         break;
 
                     case 2:
-                        //SetSettingsfromXML(sqsssrlst);
+                        // Legacy stub: intermediate SSR layout. No dedicated migration implemented.
+                        MigrateWorkspaceFromVersion2(deserializedSearchSummary);
+                        RestoreMappingSettingsFromWorkspace(deserializedSearchSummary);
                         break;
 
+                    case 3:
+                        // v3 = pre-labile contract. Absent LabileLossMapping ⇒ false.
+                        MigrateWorkspaceFromVersion3(deserializedSearchSummary);
+                        RestoreMappingSettingsFromWorkspace(deserializedSearchSummary);
+                        break;
+
+                    case 4:
                     default:
+                        // v4+ writes LabileLossMapping (and future labile fields) under an explicit version.
+                        RestoreMappingSettingsFromWorkspace(deserializedSearchSummary);
                         break;
                 }
 
-                //SetSettingsfromXML(sqsssrlst);
                 ///Looping through the collection to set the Parent
                 ///since the Parent couldn't be serialized.
                 foreach (var sqs in deserializedSearchSummary.SearchResults)
                 {
-                    foreach (var crnti in sqs.CurntIons)
+                    if (sqs.CurntIons != null)
                     {
-                        foreach (var crntp in crnti.Peaks)
+                        foreach (var crnti in sqs.CurntIons)
                         {
-                            crntp.Parent = crnti;
+                            if (crnti?.Peaks == null) continue;
+                            foreach (var crntp in crnti.Peaks)
+                            {
+                                crntp.Parent = crnti;
+                            }
+                        }
+                    }
+
+                    // S5: reverse ions need the same Parent rewire as forward ions for Validate ladders.
+                    if (sqs.RvrseCurntIons != null)
+                    {
+                        foreach (var crnti in sqs.RvrseCurntIons)
+                        {
+                            if (crnti?.Peaks == null) continue;
+                            foreach (var crntp in crnti.Peaks)
+                            {
+                                crntp.Parent = crnti;
+                            }
                         }
                     }
                 }
@@ -1806,11 +1837,77 @@ namespace MSViewer
         }
 
         /// <summary>
+        /// v1 stub migration — reserved for earliest SSR layouts. No field transforms yet.
+        /// </summary>
+        private void MigrateWorkspaceFromVersion1(SearchSummary sqssrlst)
+        {
+            EnsurePreLabileMappingDefaults(sqssrlst);
+        }
+
+        /// <summary>
+        /// v2 stub migration — reserved for intermediate SSR layouts. No field transforms yet.
+        /// </summary>
+        private void MigrateWorkspaceFromVersion2(SearchSummary sqssrlst)
+        {
+            EnsurePreLabileMappingDefaults(sqssrlst);
+        }
+
+        /// <summary>
+        /// v3 migration: files written before the labile-loss contract.
+        /// Absent LabileLossMapping on CurrentSettings means classic precursor sizing (false).
+        /// </summary>
+        private void MigrateWorkspaceFromVersion3(SearchSummary sqssrlst)
+        {
+            EnsurePreLabileMappingDefaults(sqssrlst);
+        }
+
+        /// <summary>
+        /// Ensure CurrentSettings exists and LabileLossMapping is false for pre-labile workspaces.
+        /// </summary>
+        private static void EnsurePreLabileMappingDefaults(SearchSummary sqssrlst)
+        {
+            if (sqssrlst.CurrentSettings == null)
+                sqssrlst.CurrentSettings = new Settings();
+
+            // Pre-labile SSR never wrote this flag; treat missing/default as classic mapping.
+            sqssrlst.CurrentSettings.LabileLossMapping = false;
+        }
+
+        /// <summary>
+        /// Restore mapping-relevant session settings from the workspace CurrentSettings blob (S4).
+        /// Goes beyond PPM-only restore so Config / remap knobs match the opened SSR.
+        /// </summary>
+        private void RestoreMappingSettingsFromWorkspace(SearchSummary sqssrlst)
+        {
+            if (sqssrlst?.CurrentSettings == null)
+                return;
+
+            // Tolerances (already applied above on load; re-apply here for a single restore path)
+            Properties.Settings.Default.MatchTolerancePPM = sqssrlst.CurrentSettings.MatchTolerancePPM;
+            Properties.Settings.Default.MatchTolerancePPMs = sqssrlst.CurrentSettings.MatchTolerancePPMs;
+            Properties.Settings.Default.MassTolerancePPM = sqssrlst.CurrentSettings.MassTolerancePPM;
+            Properties.Settings.Default.MassTolerancePPMs = sqssrlst.CurrentSettings.MassTolerancePPMs;
+            App.SSRXMLMatchTolerancePPM = sqssrlst.CurrentSettings.MatchTolerancePPMs;
+
+            // Mapping / search flags that affect protein fit and peptide localization
+            Properties.Settings.Default.UseBlast = sqssrlst.CurrentSettings.UseBlast;
+            Properties.Settings.Default.SequenceTagLength = sqssrlst.CurrentSettings.SequenceTagLength;
+            Properties.Settings.Default.UseThoroughSearch = sqssrlst.CurrentSettings.UseThoroughSearch;
+            Properties.Settings.Default.FragementIonTolerance = sqssrlst.CurrentSettings.FragementIonTolerance;
+            Properties.Settings.Default.LabileLossMapping = sqssrlst.CurrentSettings.LabileLossMapping;
+
+            Properties.Settings.Default.Save();
+        }
+
+        /// <summary>
         /// Set all the settings from the XML file
         /// </summary>
         /// <param name="sqssrlst"></param>
         private void SetSettingsfromXML(SearchSummary sqssrlst)
         {
+            if (sqssrlst?.CurrentSettings == null)
+                return;
+
             Properties.Settings.Default.AgilentAgreed = sqssrlst.CurrentSettings.AgilentAgreed;
             Properties.Settings.Default.AgilentEULA = sqssrlst.CurrentSettings.AgilentEULA;
             Properties.Settings.Default.BinnedLabels = sqssrlst.CurrentSettings.BinnedLabels;
@@ -1857,6 +1954,7 @@ namespace MSViewer
             Properties.Settings.Default.UseThoroughSearch = sqssrlst.CurrentSettings.UseThoroughSearch;
             Properties.Settings.Default.ValidationModificationsList = sqssrlst.CurrentSettings.ValidationModificationsList;
             Properties.Settings.Default.ValidationModificationsListAminoAcids = sqssrlst.CurrentSettings.ValidationModificationsListAminoAcids;
+            Properties.Settings.Default.LabileLossMapping = sqssrlst.CurrentSettings.LabileLossMapping;
 
             Properties.Settings.Default.Save();
         }
@@ -19811,6 +19909,7 @@ namespace MSViewer
             sqssrlst.CurrentSettings.UseThoroughSearch = Properties.Settings.Default.UseThoroughSearch;
             sqssrlst.CurrentSettings.ValidationModificationsList = Properties.Settings.Default.ValidationModificationsList;
             sqssrlst.CurrentSettings.ValidationModificationsListAminoAcids = Properties.Settings.Default.ValidationModificationsListAminoAcids;
+            sqssrlst.CurrentSettings.LabileLossMapping = Properties.Settings.Default.LabileLossMapping;
 
             return sqssrlst;
         }

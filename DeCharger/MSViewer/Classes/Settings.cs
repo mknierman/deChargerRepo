@@ -321,5 +321,15 @@ namespace MSViewer.Classes
             set;
         }
 
+        /// <summary>
+        /// When true, peptide Start/End use labile-loss localization after protein fit.
+        /// Absent in pre-v4 SSR ⇒ treated as false on load.
+        /// </summary>
+        public bool LabileLossMapping
+        {
+            get;
+            set;
+        }
+
     }
 }

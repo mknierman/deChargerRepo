@@ -1590,7 +1590,10 @@ dHex(2)Hex(4)HexNAc(5)	dHex(2) Hex(4) HexNAc(5)	1955.723975</Value>
       <Value Profile="(Default)">True</Value>
     </Setting>
     <Setting Name="SequenceSearchFileVersion" Type="System.Int32" Scope="User">
-      <Value Profile="(Default)">3</Value>
+      <Value Profile="(Default)">4</Value>
+    </Setting>
+    <Setting Name="LabileLossMapping" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">False</Value>
     </Setting>
     <Setting Name="EnabledCZErrors" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">False</Value>

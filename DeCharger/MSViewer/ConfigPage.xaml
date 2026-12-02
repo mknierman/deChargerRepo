@@ -114,6 +114,13 @@
             HorizontalAlignment="Left"
             Margin="23,272,0,0"
             VerticalAlignment="Top" />
+        <CheckBox
+            Content="Labile-loss peptide mapping (after protein fit)"
+            ToolTip="When on, peptide Start/End are localized from the fragment-ion tag on the unmodified peptide after BLAST/exact match; precursor minus that mass is reported as observed labile delta. When off (default), peptide sizing still uses the precursor mass as today."
+            IsChecked="{Binding LabileLossMapping, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
+            HorizontalAlignment="Left"
+            Margin="23,291,0,0"
+            VerticalAlignment="Top" />
         <TextBox
             HorizontalAlignment="Left"
             Height="23"
@@ -347,7 +354,7 @@
             Content="Count Blast Hits for Sequence Tags"
             HorizontalAlignment="Left"
             IsChecked="{Binding CountBlastHits, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
-            Margin="23,293,0,0"
+            Margin="23,311,0,0"
             VerticalAlignment="Top" />
         <ComboBox
             HorizontalAlignment="Left"
