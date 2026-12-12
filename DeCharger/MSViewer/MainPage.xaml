@@ -561,9 +561,9 @@
                                                     <Grid KeyUp="LayoutRoot_KeyUp" KeyDown="LayoutRoot_KeyDown">
 
 
-                                                        <vc:Chart SamplingThreshold="750" IndicatorEnabled="True" ScrollingEnabled="False" Name="TIC_Chart" AnimationEnabled="false" ShadowEnabled="false" BorderThickness="0.5" Padding="3" IsEnabled="False" ToolBarEnabled="True">
+                                                        <vc:Chart SamplingThreshold="750" IndicatorEnabled="True" ScrollingEnabled="False" Name="TIC_Chart" AnimationEnabled="false" ShadowEnabled="false" BorderThickness="0.5" Padding="3" IsEnabled="False" ToolBarEnabled="True" ZoomingEnabled="True" ManualZoomEnabled="True" ShowAllText="Unzoom">
                                                             <vc:Chart.AxesX>
-                                                                <vc:Axis Title="Retention Time (minutes)" />
+                                                                <vc:Axis Title="Retention Time (minutes)" OnZoom="ChromAxis_OnZoom" />
                                                             </vc:Chart.AxesX>
                                                             <vc:Chart.AxesY>
                                                                 <vc:Axis Title="Intensity" IsTabStop="True" />
