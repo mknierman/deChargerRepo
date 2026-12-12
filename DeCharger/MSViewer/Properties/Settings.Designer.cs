@@ -1542,13 +1542,25 @@ U	306.0252""")]
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("3")]
+        [global::System.Configuration.DefaultSettingValueAttribute("4")]
         public int SequenceSearchFileVersion {
             get {
                 return ((int)(this["SequenceSearchFileVersion"]));
             }
             set {
                 this["SequenceSearchFileVersion"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool LabileLossMapping {
+            get {
+                return ((bool)(this["LabileLossMapping"]));
+            }
+            set {
+                this["LabileLossMapping"] = value;
             }
         }
         
