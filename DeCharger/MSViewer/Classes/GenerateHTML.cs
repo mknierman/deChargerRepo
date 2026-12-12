@@ -98,6 +98,7 @@ namespace MSViewer.Classes
             sb.AppendLine("<span style='mso-tab-count: 1'>         </span> tStart ");
             sb.AppendLine("<span style='mso-tab-count: 1'>         </span> tEnd ");
             sb.AppendLine("<span style='mso-tab-count: 1'>         </span> Hits ");
+            sb.AppendLine("<span style='mso-tab-count: 1'>         </span> E value ");
             sb.AppendLine("<span style='mso-tab-count: 1'>         </span> Delta ");
             sb.AppendLine("<span style='mso-tab-count: 1'>         </span> Best Matched Sequence ");
             sb.AppendLine(" <span style='mso-tab-count: 1'>         </span> FileName   ");
@@ -282,6 +283,7 @@ namespace MSViewer.Classes
             //if (sequence.YellowandGreenTagHits != null && sequence.YellowandGreenTagHits != 0)
             {
                 sb.AppendLine(ReturnstringorNA("<span style='mso-tab-count: 1'>         </span> ", Math.Round(sequence.YellowandGreenTagHits, 2)));
+                sb.AppendLine("<span style='mso-tab-count: 1'>         </span> " + (string.IsNullOrEmpty(sequence.ExpectValueText) ? "N/A" : sequence.ExpectValueText));
                 if (sequence.YellowandGreenTagHits != 0)
                 {
                     sb.AppendLine(("<span style='mso-tab-count: 1'>         </span> " + Math.Round(sequence.DeltaMassVersusProtein, 2)));
@@ -339,6 +341,7 @@ namespace MSViewer.Classes
                 sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> tStart ");
                 sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> tEnd ");
                 sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> Hits ");
+                sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> E value ");
                 sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> Delta ");
                 sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> Best Matched Sequence ");
                 sb1.AppendLine(" <span style='mso-tab-count: 1'>         </span> FileName   "); ///</p> <p class=MsoNormal> </p> <p class=MsoNormal> </p>");
@@ -393,6 +396,7 @@ namespace MSViewer.Classes
                     sb1.AppendLine(ReturnstringorNA("<span style='mso-tab-count: 1'>         </span> ", res.tStart));
                     sb1.AppendLine(ReturnstringorNA("<span style='mso-tab-count: 1'>         </span> ", res.tEnd));
                     sb1.AppendLine(ReturnstringorNA("<span style='mso-tab-count: 1'>         </span> ", Math.Round(res.YellowandGreenTagHits, 2)));
+                    sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> " + (string.IsNullOrEmpty(res.ExpectValueText) ? "N/A" : res.ExpectValueText));
                     if (res.YellowandGreenTagHits != 0)
                     {
                         sb1.AppendLine("<span style='mso-tab-count: 1'>         </span> " + Math.Round(res.DeltaMassVersusProtein, 2));

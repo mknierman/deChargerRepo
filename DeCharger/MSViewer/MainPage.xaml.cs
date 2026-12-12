@@ -2357,9 +2357,7 @@ namespace MSViewer
                 // Show E value whenever BLAST is enabled; values are populated on BLAST hits (SearchResult.ExpectValue).
                 Dispatcher.Invoke(new Action(() =>
                 {
-                    dtgrdtxtExpectValue.Visibility = Properties.Settings.Default.UseBlast
-                        ? System.Windows.Visibility.Visible
-                        : System.Windows.Visibility.Collapsed;
+                    UpdateExpectValueColumnVisibility();
                 }));
                 BackgroundWorker bgsearchdatagrid = new BackgroundWorker();
                 bgsearchdatagrid.DoWork += bgsearchdatagrid_DoWork;
@@ -6772,14 +6770,27 @@ namespace MSViewer
                 xaxisErrorPlot.Title = "Error (AMU)";
             }
 
-            if (dtgrdtxtExpectValue != null)
-            {
-                dtgrdtxtExpectValue.Visibility = Properties.Settings.Default.UseBlast
-                    ? System.Windows.Visibility.Visible
-                    : System.Windows.Visibility.Collapsed;
-            }
+            UpdateExpectValueColumnVisibility();
 
             App.SaveorNot = false;
+        }
+
+        /// <summary>
+        /// E value columns are Visible when UseBlast is on, Collapsed when off (Proteins, Auto Scan, Confirmed).
+        /// Cell text is blank when the row has no BLAST e-value (see SearchResult.ExpectValueForDisplay).
+        /// </summary>
+        private void UpdateExpectValueColumnVisibility()
+        {
+            var visibility = Properties.Settings.Default.UseBlast
+                ? System.Windows.Visibility.Visible
+                : System.Windows.Visibility.Collapsed;
+
+            if (dtgrdtxtExpectValue != null)
+                dtgrdtxtExpectValue.Visibility = visibility;
+            if (dtgrdtxtAutoScanExpectValue != null)
+                dtgrdtxtAutoScanExpectValue.Visibility = visibility;
+            if (dtgrdtxtConfirmedExpectValue != null)
+                dtgrdtxtConfirmedExpectValue.Visibility = visibility;
         }
 
         private double maxppmerrorofbandyions = 0;
@@ -10177,11 +10188,13 @@ namespace MSViewer
             {
                 if (propertyInfos.Any(p => p.Name == propertyName))
                 {
-                    var value = propertyInfos.First(p => p.Name == propertyName).GetValue(o, null);
-                    if (propertyName == "ExpectValue" && value is double eValue)
-                        result.Add(eValue.ToString("0.00E+00", CultureInfo.InvariantCulture));
+                    if (propertyName == "ExpectValue" && o is SearchResult expectResult)
+                        result.Add(expectResult.ExpectValueText);
                     else
+                    {
+                        var value = propertyInfos.First(p => p.Name == propertyName).GetValue(o, null);
                         result.Add((value ?? string.Empty).ToString());
+                    }
                 }
                 else
                 {
@@ -18419,6 +18432,7 @@ namespace MSViewer
             AllHeaders.Add("Start");
             AllHeaders.Add("End");
             AllHeaders.Add("Hits");
+            AllHeaders.Add("E value");
             AllHeaders.Add("Delta Mass");
             AllHeaders.Add("Average Error");
             AllHeaders.Add("BandYIonPercent");
@@ -18443,6 +18457,7 @@ namespace MSViewer
                 column.Add(Convert.ToString(aResult.Start));
                 column.Add(Convert.ToString(aResult.End));
                 column.Add(Convert.ToString(aResult.YellowandGreenTagHits));
+                column.Add(aResult.ExpectValueText);
                 column.Add(Convert.ToString(Math.Round(aResult.DeltaMass, 3)));
                 column.Add(Convert.ToString(Math.Round(aResult.AverageErrors, 3)));
                 column.Add(Convert.ToString(Math.Round(aResult.BandYIonPercent, 3)));
@@ -18484,6 +18499,7 @@ namespace MSViewer
                 AllHeaders.Add("tStart");
                 AllHeaders.Add("tEnd");
                 AllHeaders.Add("Hits");
+                AllHeaders.Add("E value");
                 AllHeaders.Add("Delta Mass");
                 AllHeaders.Add("Sequence");
 
@@ -18506,6 +18522,7 @@ namespace MSViewer
                         column.Add(Convert.ToString(SearchSequences[i].tStart));
                         column.Add(Convert.ToString(SearchSequences[i].tEnd));
                         column.Add(Convert.ToString(SearchSequences[i].YellowandGreenTagHits));
+                        column.Add(SearchSequences[i].ExpectValueText);
                         column.Add(Convert.ToString(Math.Round(SearchSequences[i].DeltaMassVersusProtein, 3)));
                         column.Add(SearchSequences[i].Sequence);
                         columns.Add(column);
@@ -18550,7 +18567,7 @@ namespace MSViewer
                     column.Add(ListConfirmedSequences[i].Accession);
                     column.Add(ListConfirmedSequences[i].Description);
                     column.Add(ListConfirmedSequences[i].Species);
-                    column.Add(ListConfirmedSequences[i].ExpectValue.ToString("0.00E+00", CultureInfo.InvariantCulture));
+                    column.Add(ListConfirmedSequences[i].ExpectValueText);
                     column.Add(Convert.ToString(ListConfirmedSequences[i].Start));
                     column.Add(Convert.ToString(ListConfirmedSequences[i].End));
                     column.Add(Convert.ToString(ListConfirmedSequences[i].YellowandGreenTagHits));
