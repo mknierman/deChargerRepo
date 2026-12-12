@@ -154,11 +154,13 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Activation.cs" />
     <Compile Include="AveragineCacheSettings.cs" />
     <Compile Include="BaseMSProvider.cs" />
     <Compile Include="ChargeDetector.cs" />
     <Compile Include="Chromatogram.cs" />
     <Compile Include="Constants.cs" />
+    <Compile Include="DetectedIon.cs" />
     <Compile Include="Extensions.cs" />
     <Compile Include="Helpers.cs" />
     <Compile Include="IMSProvider.cs" />
@@ -172,10 +174,12 @@
     <Compile Include="MinBy.cs" />
     <Compile Include="AgilentProvider.cs" />
     <Compile Include="MSPeak.cs" />
+    <Compile Include="MsRun.cs" />
     <Compile Include="mzDataProvider.cs" />
     <Compile Include="mzDataScan.cs" />
     <Compile Include="mzMLProvider.cs" />
     <Compile Include="mzMLScan.cs" />
+    <Compile Include="MzmlNativeId.cs" />
     <Compile Include="NewBlankclass.cs" />
     <Compile Include="PeakList.cs" />
     <Compile Include="PointSet.cs" />

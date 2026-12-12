@@ -18,30 +18,29 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
 using System.Xml.Linq;
 
 namespace Science.Chemistry
 {
     public static class ReadModifications
     {
-        public static List<Modifications> ReadMods()
+        public static List<Modifications> ReadMods(string unimodPath = null)
         {
             List<Modifications> allmods = new List<Modifications>();
 
             try
             {
+                var path = ResolveUnimodPath(unimodPath);
+                XElement xelement = XElement.Load(path);
 
-                XElement xelement = XElement.Load("unimod_mod.xml"); /// Loading the file
+                IEnumerable<XElement> mods = xelement.Elements("modifications");
 
-                IEnumerable<XElement> mods = xelement.Elements("modifications"); /// Get all the elements with modifications tag
+                IEnumerable<XElement> mod = mods.Elements("mod");
 
-                IEnumerable<XElement> mod = mods.Elements("mod"); // Get all the elements with mod tag within the modifications
-
-                int i = 0;
-
-                foreach (var md in mod) // Go through all the modifications 
+                foreach (var md in mod)
                 {
                     IEnumerable<XElement> specificity = md.Elements("specificity");
 
@@ -63,12 +62,28 @@ namespace Science.Chemistry
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show("Message :" +ex.Message + "  Stack trace" + ex.StackTrace);
-                
+                Trace.WriteLine("ReadModifications.ReadMods failed: " + ex.Message + "  Stack trace" + ex.StackTrace);
             }
             return allmods;
         }
+
+        static string ResolveUnimodPath(string unimodPath)
+        {
+            if (!string.IsNullOrWhiteSpace(unimodPath) && File.Exists(unimodPath))
+                return unimodPath;
+
+            if (File.Exists("unimod_mod.xml"))
+                return "unimod_mod.xml";
+
+            var directory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                var besideAssembly = Path.Combine(directory, "unimod_mod.xml");
+                if (File.Exists(besideAssembly))
+                    return besideAssembly;
+            }
+
+            return "unimod_mod.xml";
+        }
     }
-
-
 }

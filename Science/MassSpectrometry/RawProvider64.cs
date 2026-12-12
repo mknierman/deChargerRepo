@@ -32,6 +32,7 @@ using ThermoFisher.CommonCore.RawFileReader;
 using ThermoFisher.CommonCore.Data.Business;
 using ThermoFisher.CommonCore.Data;
 using System.Threading;
+using System.Globalization;
 //using ThermoFisher.CommonCore.RawFileReader;
 
 
@@ -721,10 +722,21 @@ public partial class RMSProvider
                             try
                             {
                                 for (int i = 0; i < trailerFields.Length; i++)
-                                    resultSpectrum.extras.Add(trailerFields[i].Label, _parent._rawFile.GetTrailerExtraValue(ScanNum, i));
+                                {
+                                    try
+                                    {
+                                        var label = trailerFields[i].Label ?? string.Empty;
+                                        resultSpectrum.extras[label] = _parent._rawFile.GetTrailerExtraValue(ScanNum, i);
+                                    }
+                                    catch
+                                    {
+                                    }
+                                }
                             }
                             catch { }
                         }
+
+                        ApplyInstrumentPrecursor(resultSpectrum);
 
                         if (_scanCache.Count > MaxCacheSize) _scanCache.Clear();  // on large files, this we using too much ram, so clear it every so often...
 
@@ -739,6 +751,42 @@ public partial class RMSProvider
                         //return resultSpectrum;
                     }
                 }
+            }
+
+            static void ApplyInstrumentPrecursor(ThermoSpectrum spectrum)
+            {
+                if (spectrum == null)
+                    return;
+
+                var chargeText = TrailerValue(spectrum.extras, "Charge State");
+                int charge;
+                if (int.TryParse(chargeText, NumberStyles.Integer, CultureInfo.InvariantCulture, out charge) && charge > 0)
+                    spectrum.ParentCharge = charge;
+
+                var monoMzText = TrailerValue(spectrum.extras, "Monoisotopic M/Z", "Monoisotopic m/z");
+                double monoMz;
+                if (double.TryParse(monoMzText, NumberStyles.Float, CultureInfo.InvariantCulture, out monoMz) && monoMz > 0)
+                    spectrum.ParentMZ = monoMz;
+
+                if (spectrum.ParentCharge.HasValue && spectrum.ParentCharge.Value > 0 && spectrum.ParentMZ.HasValue && spectrum.ParentMZ.Value > 0)
+                    spectrum.ParentMass = MassSpectrometry.MassSpecExtensions.ToMass(spectrum.ParentMZ.Value, spectrum.ParentCharge.Value);
+            }
+
+            static string TrailerValue(Dictionary<string, object> extras, params string[] names)
+            {
+                if (extras == null || extras.Count == 0 || names == null)
+                    return null;
+
+                foreach (var pair in extras)
+                {
+                    var key = (pair.Key ?? string.Empty).Trim().TrimEnd(':').Trim();
+                    for (int i = 0; i < names.Length; i++)
+                    {
+                        if (string.Equals(key, names[i], StringComparison.OrdinalIgnoreCase))
+                            return pair.Value == null ? null : Convert.ToString(pair.Value, CultureInfo.InvariantCulture);
+                    }
+                }
+                return null;
             }
 
             public IEnumerator<ThermoSpectrum> GetEnumerator()

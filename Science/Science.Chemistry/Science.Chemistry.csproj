@@ -104,7 +104,6 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>Lib\Newtonsoft.Json.dll</HintPath>
     </Reference>
-    <Reference Include="PresentationFramework" />
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -137,7 +136,7 @@
     <Content Include="unimod_tables.xml" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="MassValues.zip" />
+    <EmbeddedResource Include="MassValues.zip" />
     <None Include="packages.config" />
     <None Include="unimod_2.xsd">
       <SubType>Designer</SubType>

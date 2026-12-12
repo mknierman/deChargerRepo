@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -72,6 +73,62 @@ namespace MSViewer
             this.Parentz_s = string.Join(",", spec.ParentIons.Select(pi => pi.Z)); // Convert.ToString(spec.ParentIon.Z);
             this.ScanTitle = spec.Title;
             this.RetentionTime = spec.RetentionTime.ToString(); // Convert.ToString(MainPointProvider.RetentionTime(aScan.ScanNumber))
+        }
+
+        public static SearchResult FromAutoScanHit(AutoScanHit hit)
+        {
+            if (hit == null)
+                throw new ArgumentNullException("hit");
+
+            var tag = hit.Tag ?? string.Empty;
+            var queryStart = hit.QueryStart > 0 ? hit.QueryStart : (tag.Length > 0 ? 1 : 0);
+            var queryEnd = hit.QueryEnd > 0 ? hit.QueryEnd : (tag.Length > 0 ? tag.Length : 0);
+
+            var result = new SearchResult
+            {
+                ScanNumbers = hit.Scan.ToString(CultureInfo.InvariantCulture),
+                ParentMass = hit.ParentMass.HasValue ? hit.ParentMass.Value : 0,
+                ParentZ = hit.ParentZ.HasValue ? hit.ParentZ.Value : 0,
+                Parentz_s = hit.ParentZ.HasValue ? hit.ParentZ.Value.ToString(CultureInfo.InvariantCulture) : string.Empty,
+                RetentionTime = hit.RetentionTime.HasValue ? hit.RetentionTime.Value.ToString(CultureInfo.InvariantCulture) : string.Empty,
+                Accession = hit.Accession ?? string.Empty,
+                Description = hit.Description ?? string.Empty,
+                Sequence = hit.Sequence ?? string.Empty,
+                ExpectValue = hit.ExpectValue,
+                TagForTopProtein = tag,
+                BlastedTagForTopProtein = tag,
+                BlastTagforTopProtein = tag,
+                BlastTagStart = hit.SubjectStart,
+                BlastTagEnd = hit.SubjectEnd,
+                BlastQueryStart = queryStart,
+                BlastQueryEnd = queryEnd,
+                PairMatch = new List<string> { tag },
+                CurntIons = hit.Ions != null ? new List<Cluster>(hit.Ions) : new List<Cluster>(),
+                IsAutoScanIdentified = true,
+                DontShowall = true,
+                TagFound = tag.Length > 0,
+                IsReverseMatch = hit.IsReverse
+            };
+            if (hit.Tags != null && hit.Tags.Count > 0)
+                result.AllsqsTags.AddRange(hit.Tags);
+            else
+                result.AllsqsTags.Add(new FindSequenceTags.SequenceTag { RawSequence = tag });
+            var matchedTag = ProteinSearch.FindMatchingTag(result.AllsqsTags, tag);
+            if (matchedTag != null)
+                result.AnchorTag = matchedTag;
+            var spec = new SpectrumInfo
+            {
+                ScanNumber = hit.Scan,
+                RetentionTime = hit.RetentionTime,
+                Activation = hit.Activation
+            };
+            if (hit.ParentMass.HasValue)
+                spec.ParentMass = hit.ParentMass;
+            if (hit.ParentZ.HasValue)
+                spec.ParentZ = hit.ParentZ;
+            result.allspectrums.Add(spec);
+            result.MapTagToProtein();
+            return result;
         }
 
         public override string ToString()
@@ -833,12 +890,19 @@ namespace MSViewer
         { 
             get
             {
+                if (this.IsBlastResult && BlastTagEnd >= BlastTagStart && BlastTagEnd > 0)
+                    return BlastTagEnd;
+                if (string.IsNullOrEmpty(QueryTag))
+                    return tStart;
                 return tStart + QueryTag.Length - 1 ;
             }
         }
 
         [XmlElement("DontShowall")]
         public bool DontShowall { get; set; }
+
+        [XmlElement("IsReverseMatch")]
+        public bool IsReverseMatch { get; set; }
         string _ParentZString = string.Empty;
         bool changePairMatch { get; set; }
 
@@ -855,12 +919,28 @@ namespace MSViewer
                 //                     Protein Match =  PSSSIISSPMT
                 //                          BlastTag =  PCSALLSSPMT
 
-                if (BlastQueryStart == BlastQueryEnd) return null;
+                if (string.IsNullOrEmpty(BlastedTagForTopProtein))
+                    return null;
+                if (BlastQueryStart <= 0 || BlastQueryEnd <= 0 || BlastQueryStart == BlastQueryEnd)
+                    return null;
 
-                return BlastedTagForTopProtein.Substring(BlastQueryStart - 1, (BlastQueryEnd - BlastQueryStart) + 1);
-
-                //return Sequence.Substring(BlastTagStart, BlastTagEnd - BlastTagStart).Replace("I", "L");
+                int start;
+                int length;
+                AlignedQueryRange(BlastedTagForTopProtein.Length, out start, out length);
+                if (start < 0 || length <= 0 || start + length > BlastedTagForTopProtein.Length)
+                    return BlastedTagForTopProtein;
+                return BlastedTagForTopProtein.Substring(start, length);
             }  
+        }
+
+        void AlignedQueryRange(int queryLength, out int start, out int length)
+        {
+            start = BlastQueryStart - 1;
+            length = (BlastQueryEnd - BlastQueryStart) + 1;
+            if (!IsReverseMatch || queryLength <= 0)
+                return;
+            start = queryLength - BlastQueryEnd;
+            length = (BlastQueryEnd - BlastQueryStart) + 1;
         }
 
 
@@ -1222,7 +1302,7 @@ namespace MSViewer
                 }
 
 
-                MSViewer.FindSequenceTags.SequenceTag match = null;
+                FindSequenceTags.SequenceTag match = null;
 
                 if (AllsqsTags.Any(a => a.Sequence == (PairMatch)))
                 {
@@ -1261,7 +1341,7 @@ namespace MSViewer
                             End = aas.GetRange(pm.end, 1).First().End,
                             RawSequence = pm.match,
                             Score = match.Score,
-                            IndividualAAs = aas != new List<MSViewer.FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<MSViewer.FindSequenceTags.AminoAcids>(),
+                            IndividualAAs = aas != new List<FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<FindSequenceTags.AminoAcids>(),
                             Index = match.Index + pm.start + pm.end + pm.match,
                             MaxScore = match.MaxScore,
                             DatabaseHitsValue = match.DatabaseHitsValue,
@@ -1286,7 +1366,7 @@ namespace MSViewer
                             End = aas.GetRange(pm.end, 1).First().End,
                             RawSequence = pm.match,
                             Score = match.Score,
-                            IndividualAAs = aas != new List<MSViewer.FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<MSViewer.FindSequenceTags.AminoAcids>(),
+                            IndividualAAs = aas != new List<FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<FindSequenceTags.AminoAcids>(),
                             Index = match.Index + pm.start + pm.end + pm.match,
                             MaxScore = match.MaxScore,
                             DatabaseHitsValue = match.DatabaseHitsValue,
@@ -1317,13 +1397,7 @@ namespace MSViewer
             get
             {
                 if (_mt == null)
-                {
-                    _mt = ComputeProteinTagMatches();
-                }
-                //if (_mt.Count != 0)
-                //{
-                //    _mt = _mt.Where(a => a.SequenceTag != null).GroupBy(a => Convert.ToString(a.Start) + a.SequenceTag).First().ToList();
-                //}
+                    MapTagToProtein();
                 return _mt;
             }
             set
@@ -1338,12 +1412,94 @@ namespace MSViewer
         {
             get
             {
-                return _mt;
+                return InternalMT;
             }
             set
             {
                 _mt = value;
             }
+        }
+
+        /// <summary>
+        /// Map the query tag onto the protein using BLAST/exact coordinates, then the highlight routine.
+        /// </summary>
+        public void MapTagToProtein()
+        {
+            if (_mt != null && _mt.Count > 0)
+                return;
+
+            if (!string.IsNullOrEmpty(Sequence) && BlastTagStart > 0 && BlastTagEnd >= BlastTagStart)
+            {
+                var tagStart = Math.Max(0, BlastTagStart - 1);
+                var tagEnd = Math.Min(Sequence.Length, BlastTagEnd);
+                if (tagEnd > tagStart)
+                {
+                    var experimentalTag = QueryTag;
+                    var matched = ProteinSearch.FindMatchingTag(AllsqsTags, experimentalTag);
+                    double ionStart;
+                    double ionEnd;
+                    ParentMassMapper.TryGetIonRange(matched, out ionStart, out ionEnd);
+                    var peptideStart = tagStart;
+                    var peptideEnd = tagEnd;
+                    if (ParentMass > 0)
+                    {
+                        var region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, 10, ionStart, ionEnd, IsReverseMatch);
+                        if (region != null && region.End >= region.Start)
+                        {
+                            peptideStart = Math.Max(0, region.Start - 1);
+                            peptideEnd = Math.Min(Sequence.Length, region.End);
+                        }
+                    }
+                    var proteinTag = Sequence.Substring(tagStart, tagEnd - tagStart);
+                    var forwardOnProtein = proteinTag.MakeLeucineNeutral() == (experimentalTag ?? string.Empty).MakeLeucineNeutral();
+
+                    _mt = new List<MSViewer.MatchStartEnds>();
+                    AddSpan(_mt, 0, peptideStart, AminAcidConfidence.NotPossible, null);
+                    AddSpan(_mt, peptideStart, tagStart, AminAcidConfidence.Possible, Sequence.Substring(peptideStart, tagStart - peptideStart));
+                    var sure = AddSpan(_mt, tagStart, tagEnd, AminAcidConfidence.Sure, string.IsNullOrEmpty(experimentalTag) ? proteinTag : experimentalTag);
+                    if (sure != null)
+                    {
+                        sure.MainSequence = forwardOnProtein;
+                        sure.ReverseSequence = !forwardOnProtein;
+                        if (matched != null)
+                            sure.RawSequenceTag = matched.RawSequence;
+                        if (ionEnd > ionStart)
+                        {
+                            sure.StartMonoMass = ionStart;
+                            sure.EndMonoMass = ionEnd;
+                        }
+                    }
+                    AddSpan(_mt, tagEnd, peptideEnd, AminAcidConfidence.Possible, Sequence.Substring(tagEnd, peptideEnd - tagEnd));
+                    AddSpan(_mt, peptideEnd, Sequence.Length, AminAcidConfidence.NotPossible, null);
+                    return;
+                }
+            }
+
+            try
+            {
+                _mt = ComputeProteinTagMatches();
+            }
+            catch
+            {
+                _mt = _mt ?? new List<MSViewer.MatchStartEnds>();
+            }
+        }
+
+        MSViewer.MatchStartEnds AddSpan(List<MSViewer.MatchStartEnds> matches, int start, int end, AminAcidConfidence confidence, string sequenceTag)
+        {
+            if (matches == null || end <= start)
+                return null;
+            var span = new MSViewer.MatchStartEnds
+            {
+                Start = start,
+                End = end,
+                confidence = confidence,
+                SequenceTag = string.IsNullOrEmpty(sequenceTag) ? null : sequenceTag,
+                MainSequence = confidence == AminAcidConfidence.Sure,
+                DontShowall = DontShowall
+            };
+            matches.Add(span);
+            return span;
         }
 
         List<MSViewer.MatchStartEnds> _bpmt;
@@ -1392,25 +1548,33 @@ namespace MSViewer
 
             if (string.IsNullOrWhiteSpace(QueryTag)) return scores;
 
-            //var mts = new List<MSViewer.MatchStartEnds>();
+            int alignedStart;
+            int alignedLength;
+            AlignedQueryRange(QueryTag.Length, out alignedStart, out alignedLength);
+            var alignedEnd = alignedStart + alignedLength - 1;
 
-            //align the query and protein target
-
-            for (int i = 0; i < this.QueryTag.Length; i++)  // enumerate over the 
+            for (int i = 0; i < this.QueryTag.Length; i++)
             {
                 var queryAA = QueryTag[i];
-                
-                if ((BlastQueryStart - 1 > i) || (BlastQueryEnd - 1 < i))
+                if (i < alignedStart || i > alignedEnd || string.IsNullOrEmpty(Sequence))
                 {
-                    // we are outside the bounds of the tag, so this AA is an automatic mismatch
                     scores.Add(i, AminAcidConfidence.Gap);
+                    continue;
                 }
-                else 
-                {
-                    var proteinAA = Sequence[(BlastTagStart - BlastQueryStart) + i];
 
-                    scores.Add(i, queryAA.AminoAcidCompare(proteinAA));
+                int proteinIndex;
+                if (IsReverseMatch)
+                    proteinIndex = BlastTagStart - 1 + alignedEnd - i;
+                else
+                    proteinIndex = BlastTagStart - 1 + (i - alignedStart);
+
+                if (proteinIndex < 0 || proteinIndex >= Sequence.Length)
+                {
+                    scores.Add(i, AminAcidConfidence.Gap);
+                    continue;
                 }
+
+                scores.Add(i, queryAA.AminoAcidCompare(Sequence[proteinIndex]));
             }
 
             //TODO: mark gaps as Blue if they are a mass match

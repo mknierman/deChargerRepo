@@ -62,6 +62,17 @@ namespace Science.Proteomics
         }
 
         /// <summary>
+        /// I/L/J to L for NCBI makeblastdb/blastp. The bundled BLAST tools
+        /// reject J as an invalid residue, so BLAST cannot use the J alphabet.
+        /// </summary>
+        public static string MakeBlastNeutral(this string aaSequence)
+        {
+            if (string.IsNullOrEmpty(aaSequence))
+                return aaSequence;
+            return aaSequence.Replace('I', 'L').Replace('J', 'L');
+        }
+
+        /// <summary>
         /// Adds the distinct reverse items to the passed in list
         /// </summary>
         /// <param name="list"></param>
@@ -85,9 +96,15 @@ namespace Science.Proteomics
         public static AminAcidConfidence AminoAcidCompare(this char query, char target)
         {
             if (query == target) return AminAcidConfidence.Sure;
-            if (query == 'J' && (target == 'I' || target == 'L')) return AminAcidConfidence.High;
+            if (IsIsoleucineOrLeucine(query) && IsIsoleucineOrLeucine(target))
+                return AminAcidConfidence.Sure;
 
             return AminAcidConfidence.Gap;
+        }
+
+        static bool IsIsoleucineOrLeucine(char aminoAcid)
+        {
+            return aminoAcid == 'I' || aminoAcid == 'L' || aminoAcid == 'J';
         }
 
         /// <summary>

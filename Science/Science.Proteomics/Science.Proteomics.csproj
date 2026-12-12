@@ -9,7 +9,7 @@
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>Science.Proteomics</RootNamespace>
     <AssemblyName>Science.Proteomics</AssemblyName>
-    <TargetFrameworkVersion>v4.5.2</TargetFrameworkVersion>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <SccProjectName>SAK</SccProjectName>
     <SccLocalPath>SAK</SccLocalPath>
@@ -86,7 +86,25 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AminoAcidHelpers.cs" />
+    <Compile Include="AutoScanJob.cs" />
+    <Compile Include="FastaReader.cs" />
+    <Compile Include="FindSequenceTags.cs" />
+    <Compile Include="InitialAA.cs" />
+    <Compile Include="ParentMassMapper.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="ProteinSearch.cs" />
+    <Compile Include="ResidueMassTable.cs" />
+    <Compile Include="SequenceTagger.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MassSpectrometry\MassSpectrometry.csproj">
+      <Project>{01E6D5DA-91CD-4327-9512-3C71434F2A70}</Project>
+      <Name>MassSpectrometry</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Science.Blast\Science.Blast.csproj">
+      <Project>{4868A1B2-E164-49D1-87FD-1E133D4359FC}</Project>
+      <Name>Science.Blast</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 

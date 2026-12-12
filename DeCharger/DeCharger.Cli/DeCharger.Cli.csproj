@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>decharger</AssemblyName>
+    <RootNamespace>DeCharger.Cli</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Science\MassSpectrometry\MassSpectrometry.csproj" />
+    <ProjectReference Include="..\..\Science\Science.Proteomics\Science.Proteomics.csproj" />
+    <ProjectReference Include="..\..\Science\Science.Chemistry\Science.Chemistry.csproj" />
+    <ProjectReference Include="..\..\Science\Science.Blast\Science.Blast.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\Science\Science.Blast\Executables\*" Link="Executables\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CopyToViewerOutput" AfterTargets="Build">
+    <PropertyGroup>
+      <ViewerDir>$(ProjectDir)..\MSViewer\bin\$(Configuration)\</ViewerDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <CliOutput Include="$(TargetDir)decharger.exe" />
+      <CliOutput Include="$(TargetDir)decharger.exe.config" Condition="Exists('$(TargetDir)decharger.exe.config')" />
+      <CliOutput Include="$(TargetDir)Science.Proteomics.dll" />
+      <CliOutput Include="$(TargetDir)Science.Blast.dll" />
+      <CliOutput Include="$(TargetDir)MassSpectrometry.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CliOutput)" DestinationFolder="$(ViewerDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
