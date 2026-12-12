@@ -188,6 +188,12 @@ namespace MSViewer
         //ObservableCollection<DataPoint> SecondaryCurrentMonoMasses = new ObservableCollection<DataPoint>();
         private bool SelectingRange = false;
 
+        /// <summary>
+        /// TIC tab left-drag mode. false = Zoom (default); true = Select-range (MS1 sum).
+        /// Other chromatogram tabs are unaffected.
+        /// </summary>
+        private bool _ticSelectRangeMode = false;
+
         private bool monosfound = false;
 
         //List<FindSequenceTags.SequenceTag> currentTags = new List<FindSequenceTags.SequenceTag>();
@@ -4409,12 +4415,14 @@ namespace MSViewer
             Debug.WriteLine("mouse down");
             if (MainPointProvider == null) return;
 
-            var selection = ((sender as PlotArea).Tag as Chart).TrendLines[2];
+            var chart = (sender as PlotArea).Tag as Chart;
+            var selection = chart.TrendLines[2];
 
             selection.StartValue = e.XValue;
             selection.EndValue = e.XValue;
             //currentspectrumxaxisminvalue = Convert.ToDouble(e.XValue);
-            SelectingRange = true;
+            // TIC Zoom mode (default): left-drag zooms. TIC Select-range / other chrom tabs: show range overlay.
+            SelectingRange = ChromDragSelectsMs1Range(chart);
         }
 
         private void Chrom_MouseRightButtonDown(object sender, PlotAreaMouseButtonEventArgs e)
@@ -4434,7 +4442,8 @@ namespace MSViewer
         {
             Debug.WriteLine("mouse up");
 
-            var selection = ((sender as PlotArea).Tag as Chart).TrendLines[2];
+            var chart = (sender as PlotArea).Tag as Chart;
+            var selection = chart.TrendLines[2];
             if (selection.StartValue == null && selection.EndValue == null) return;
 
             //zoomthespectrum(sender, (double)(e.XValue), currentspectrumxaxisminvalue);
@@ -4443,23 +4452,31 @@ namespace MSViewer
             if (selection.StartValue != null)
             {
                 var selectionWidth = Math.Abs((double)e.XValue - (double)selection.StartValue);
-                var viewWidth = Math.Abs((double)((sender as PlotArea).Tag as Chart).AxesX[0].ViewMaximum - (double)((sender as PlotArea).Tag as Chart).AxesX[0].ViewMinimum);
-                var pixelPerWidth = ((sender as PlotArea).Tag as Chart).AxesX[0].ActualWidth / viewWidth;
+                // ViewMinimum/ViewMaximum keep click hit-testing correct while zoomed.
+                var viewWidth = Math.Abs((double)chart.AxesX[0].ViewMaximum - (double)chart.AxesX[0].ViewMinimum);
+                var pixelPerWidth = chart.AxesX[0].ActualWidth / viewWidth;
 
                 pixelsSelected = selectionWidth * pixelPerWidth;
             }
 
             if (pixelsSelected < PixelTolerance)
             {
-                // Single point selected
+                // Single point selected (works while zoomed; e.XValue is in axis/data coordinates)
                 //var newScanIndex = x.ScanIndex((float)(double)selection.EndValue);
                 CurrentScanRange.Start = CurrentScanRange.End = (float)(double)selection.EndValue;
 
                 DisplayNewSpectrum(CurrentScanRange);
             }
+            else if (!ChromDragSelectsMs1Range(chart))
+            {
+                // TIC Zoom mode: drag-to-zoom is handled by Visifire OnZoom; do not also sum a scan range.
+                selection.Opacity = 0;
+                selection.StartValue = null;
+                selection.EndValue = null;
+            }
             else
             {
-                // Range selected
+                // Range selected (TIC Select-range mode, or BPI/XIC/BPM)
                 //var startScanIndex = x.ScanIndex((float)(double)selection.StartValue);
                 //var endScanIndex = x.ScanIndex((float)(double)e.XValue);
                 CurrentScanRange.Start = Math.Min((double)selection.StartValue, (double)e.XValue);
@@ -4470,6 +4487,74 @@ namespace MSViewer
             }
 
             SelectingRange = false;
+        }
+
+        /// <summary>
+        /// True when left-drag on this chromatogram should MS1 range-sum instead of zoom.
+        /// TIC uses <see cref="_ticSelectRangeMode"/>; other tabs use !ZoomingEnabled.
+        /// </summary>
+        private bool ChromDragSelectsMs1Range(Chart chart)
+        {
+            if (chart == null) return false;
+            if (ReferenceEquals(chart, TIC_Chart))
+                return _ticSelectRangeMode;
+            return !chart.ZoomingEnabled;
+        }
+
+        private void btnTicInteractionMode_Changed(object sender, RoutedEventArgs e)
+        {
+            _ticSelectRangeMode = btnTicInteractionMode.IsChecked == true;
+            if (_ticSelectRangeMode)
+            {
+                btnTicInteractionMode.Content = "Mode: Select range";
+                btnTicInteractionMode.ToolTip =
+                    "Mode: Select range — left-drag sums MS1 spectra in the selected RT range (same as classic TIC/BPI). Click selects a single scan. Toggle for Zoom mode. Unzoom / Zoom Out still work if the view is zoomed.";
+            }
+            else
+            {
+                btnTicInteractionMode.Content = "Mode: Zoom";
+                btnTicInteractionMode.ToolTip =
+                    "Mode: Zoom — left-drag zooms the TIC; click selects a scan. Toggle for Select-range mode (drag sums MS1).";
+            }
+        }
+
+        /// <summary>
+        /// Chromatogram (TIC) zoom handler — same Visifire ManualZoom pattern as ErrorPlot / BottomChart.
+        /// Drag a region to zoom; use Zoom Out / Unzoom (Show All) on the chart toolbar to reset.
+        /// No-ops while TIC is in Select-range mode so left-drag can sum MS1 instead.
+        /// </summary>
+        private void ChromAxis_OnZoom(object sender, AxisZoomEventArgs e)
+        {
+            // In Select-range mode ignore drag-zoom, but still honor toolbar Zoom Out / Unzoom.
+            if (_ticSelectRangeMode && !e.ShowAll && !e.ZoomOut) return;
+
+            var axis = sender as Visifire.Charts.Axis;
+            if (axis == null || e.MinValue == null || e.MaxValue == null) return;
+
+            double zoomMin = Convert.ToDouble(e.MinValue);
+            double zoomMax = Convert.ToDouble(e.MaxValue);
+            if (Math.Abs(zoomMax - zoomMin) < 0.0001) return;
+
+            axis.Zoom(zoomMin, zoomMax);
+
+            var chart = axis.Chart as Chart;
+            if (chart == null || chart.AxesY == null || chart.AxesY.Count == 0) return;
+
+            // Rescale Y to the visible RT window; clear on Unzoom/Show All for auto scale.
+            if (e.ShowAll)
+            {
+                chart.AxesY[0].AxisMaximum = null;
+                return;
+            }
+
+            var data = chart.Series != null && chart.Series.Count > 0
+                ? chart.Series[0].DataSource as SignalProcessing.PointSet
+                : null;
+            if (data == null) return;
+
+            var ymax = data.GetMaxYValueForXRange(zoomMin, zoomMax);
+            if (ymax.HasValue && ymax.Value > 0)
+                chart.AxesY[0].AxisMaximum = ymax.Value;
         }
 
         private void zoomthespectrum(object sender, double axismaximum, double axisminimum)

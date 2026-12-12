@@ -561,9 +561,9 @@
                                                     <Grid KeyUp="LayoutRoot_KeyUp" KeyDown="LayoutRoot_KeyDown">
 
 
-                                                        <vc:Chart SamplingThreshold="750" IndicatorEnabled="True" ScrollingEnabled="False" Name="TIC_Chart" AnimationEnabled="false" ShadowEnabled="false" BorderThickness="0.5" Padding="3" IsEnabled="False" ToolBarEnabled="True">
+                                                        <vc:Chart SamplingThreshold="750" IndicatorEnabled="True" ScrollingEnabled="False" Name="TIC_Chart" AnimationEnabled="false" ShadowEnabled="false" BorderThickness="0.5" Padding="3" IsEnabled="False" ToolBarEnabled="True" ZoomingEnabled="True" ManualZoomEnabled="True" ShowAllText="Unzoom">
                                                             <vc:Chart.AxesX>
-                                                                <vc:Axis Title="Retention Time (minutes)" />
+                                                                <vc:Axis Title="Retention Time (minutes)" OnZoom="ChromAxis_OnZoom" />
                                                             </vc:Chart.AxesX>
                                                             <vc:Chart.AxesY>
                                                                 <vc:Axis Title="Intensity" IsTabStop="True" />
@@ -577,6 +577,19 @@
                                                                 </vc:DataSeries>
                                                             </vc:Chart.Series>
                                                         </vc:Chart>
+
+                                                        <!-- Top-left: interaction mode. Visifire Zoom Out / Unzoom stay top-right when zoomed. Default = Zoom. -->
+                                                        <ToggleButton x:Name="btnTicInteractionMode"
+                                                                      Content="Mode: Zoom"
+                                                                      IsChecked="False"
+                                                                      HorizontalAlignment="Left"
+                                                                      VerticalAlignment="Top"
+                                                                      Margin="8,4,0,0"
+                                                                      Padding="8,2"
+                                                                      Panel.ZIndex="100"
+                                                                      Checked="btnTicInteractionMode_Changed"
+                                                                      Unchecked="btnTicInteractionMode_Changed"
+                                                                      ToolTip="Mode: Zoom — left-drag zooms; click selects a scan. Toggle for Select-range (left-drag sums MS1 in the RT range)." />
 
                                                     </Grid>
                                                 </this:NonKeyNavigationTabItem>
