@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -230,6 +231,36 @@ namespace MSViewer
             set
             {
                 _evalue = value;
+            }
+        }
+
+        /// <summary>
+        /// E value for UI binding. Null (blank) when no BLAST hit recorded:
+        /// default 0, or non-BLAST rows where <see cref="IsBlastResult"/> is false.
+        /// </summary>
+        [XmlIgnore]
+        public double? ExpectValueForDisplay
+        {
+            get
+            {
+                if (_evalue == 0.0 || !IsBlastResult)
+                    return null;
+                return _evalue;
+            }
+        }
+
+        /// <summary>
+        /// Scientific-format E value for grid/export/copy; empty when no BLAST e-value is available.
+        /// </summary>
+        [XmlIgnore]
+        public string ExpectValueText
+        {
+            get
+            {
+                var value = ExpectValueForDisplay;
+                return value.HasValue
+                    ? value.Value.ToString("0.00E+00", CultureInfo.InvariantCulture)
+                    : string.Empty;
             }
         }
 
