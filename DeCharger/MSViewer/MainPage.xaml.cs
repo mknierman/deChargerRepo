@@ -2354,20 +2354,13 @@ namespace MSViewer
 
                 BoundSequences.Clear();
                 dtgridsequences.UnselectAll();
-                if (Properties.Settings.Default.UseBlast && Querystr.Length > 4)
+                // Show E value whenever BLAST is enabled; values are populated on BLAST hits (SearchResult.ExpectValue).
+                Dispatcher.Invoke(new Action(() =>
                 {
-                    Dispatcher.Invoke(new Action(() =>
-                    {
-                        dtgrdtxtExpectValue.Visibility = System.Windows.Visibility.Visible;
-                    }));
-                }
-                else
-                {
-                    Dispatcher.Invoke(new Action(() =>
-                    {
-                        dtgrdtxtExpectValue.Visibility = System.Windows.Visibility.Collapsed;
-                    }));
-                }
+                    dtgrdtxtExpectValue.Visibility = Properties.Settings.Default.UseBlast
+                        ? System.Windows.Visibility.Visible
+                        : System.Windows.Visibility.Collapsed;
+                }));
                 BackgroundWorker bgsearchdatagrid = new BackgroundWorker();
                 bgsearchdatagrid.DoWork += bgsearchdatagrid_DoWork;
                 bgsearchdatagrid.RunWorkerCompleted += bgsearchdatagrid_RunWorkerCompleted;
@@ -6779,6 +6772,13 @@ namespace MSViewer
                 xaxisErrorPlot.Title = "Error (AMU)";
             }
 
+            if (dtgrdtxtExpectValue != null)
+            {
+                dtgrdtxtExpectValue.Visibility = Properties.Settings.Default.UseBlast
+                    ? System.Windows.Visibility.Visible
+                    : System.Windows.Visibility.Collapsed;
+            }
+
             App.SaveorNot = false;
         }
 
@@ -10132,8 +10132,9 @@ namespace MSViewer
 
                 if (target is DataGrid)
                 {
-                    copyContent = string.Join("\t", (target as DataGrid).Columns.Where(x => x is DataGridTextColumn && x.Visibility != System.Windows.Visibility.Hidden).Select(c => c.Header)) + Environment.NewLine;
-                    propertyList = (target as DataGrid).Columns.Where(x => x is DataGridTextColumn && x.Visibility != System.Windows.Visibility.Hidden).Select(c => c.SortMemberPath);
+                    // Include only Visible text columns so Collapsed ones (e.g. E value when BLAST is off) are omitted.
+                    copyContent = string.Join("\t", (target as DataGrid).Columns.Where(x => x is DataGridTextColumn && x.Visibility == System.Windows.Visibility.Visible).Select(c => c.Header)) + Environment.NewLine;
+                    propertyList = (target as DataGrid).Columns.Where(x => x is DataGridTextColumn && x.Visibility == System.Windows.Visibility.Visible).Select(c => c.SortMemberPath);
                 }
                 else if (target is ListView)
                 {
@@ -10176,7 +10177,11 @@ namespace MSViewer
             {
                 if (propertyInfos.Any(p => p.Name == propertyName))
                 {
-                    result.Add((propertyInfos.First(p => p.Name == propertyName).GetValue(o, null) ?? string.Empty).ToString());
+                    var value = propertyInfos.First(p => p.Name == propertyName).GetValue(o, null);
+                    if (propertyName == "ExpectValue" && value is double eValue)
+                        result.Add(eValue.ToString("0.00E+00", CultureInfo.InvariantCulture));
+                    else
+                        result.Add((value ?? string.Empty).ToString());
                 }
                 else
                 {
@@ -18524,7 +18529,7 @@ namespace MSViewer
                 AllHeaders.Add("Accession");
                 AllHeaders.Add("Description");
                 AllHeaders.Add("Species");
-                AllHeaders.Add("Expect");
+                AllHeaders.Add("E value");
                 AllHeaders.Add("Start");
                 AllHeaders.Add("End");
                 AllHeaders.Add("Hits");
@@ -18545,7 +18550,7 @@ namespace MSViewer
                     column.Add(ListConfirmedSequences[i].Accession);
                     column.Add(ListConfirmedSequences[i].Description);
                     column.Add(ListConfirmedSequences[i].Species);
-                    column.Add(Convert.ToString(ListConfirmedSequences[i].ExpectValue));
+                    column.Add(ListConfirmedSequences[i].ExpectValue.ToString("0.00E+00", CultureInfo.InvariantCulture));
                     column.Add(Convert.ToString(ListConfirmedSequences[i].Start));
                     column.Add(Convert.ToString(ListConfirmedSequences[i].End));
                     column.Add(Convert.ToString(ListConfirmedSequences[i].YellowandGreenTagHits));
