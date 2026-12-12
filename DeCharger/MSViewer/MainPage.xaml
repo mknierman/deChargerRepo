@@ -578,6 +578,19 @@
                                                             </vc:Chart.Series>
                                                         </vc:Chart>
 
+                                                        <!-- Top-left: interaction mode. Visifire Zoom Out / Unzoom stay top-right when zoomed. Default = Zoom. -->
+                                                        <ToggleButton x:Name="btnTicInteractionMode"
+                                                                      Content="Mode: Zoom"
+                                                                      IsChecked="False"
+                                                                      HorizontalAlignment="Left"
+                                                                      VerticalAlignment="Top"
+                                                                      Margin="8,4,0,0"
+                                                                      Padding="8,2"
+                                                                      Panel.ZIndex="100"
+                                                                      Checked="btnTicInteractionMode_Changed"
+                                                                      Unchecked="btnTicInteractionMode_Changed"
+                                                                      ToolTip="Mode: Zoom — left-drag zooms; click selects a scan. Toggle for Select-range (left-drag sums MS1 in the RT range)." />
+
                                                     </Grid>
                                                 </this:NonKeyNavigationTabItem>
                                                 <TabItem Header="BPI" Name="tabBPI">
