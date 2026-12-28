@@ -4446,48 +4446,65 @@ namespace MSViewer
         {
             Debug.WriteLine("mouse up");
 
-            var chart = (sender as PlotArea).Tag as Chart;
+            var plotArea = sender as PlotArea;
+            var chart = plotArea != null ? plotArea.Tag as Chart : null;
+            if (chart == null || chart.TrendLines == null || chart.TrendLines.Count < 3)
+                return;
+
             var selection = chart.TrendLines[2];
             if (selection.StartValue == null && selection.EndValue == null) return;
 
-            //zoomthespectrum(sender, (double)(e.XValue), currentspectrumxaxisminvalue);
             var pixelsSelected = 0d;
 
-            if (selection.StartValue != null)
+            if (selection.StartValue != null && e != null && e.XValue != null && chart.AxesX != null && chart.AxesX.Count > 0)
             {
-                var selectionWidth = Math.Abs((double)e.XValue - (double)selection.StartValue);
-                // ViewMinimum/ViewMaximum keep click hit-testing correct while zoomed.
-                var viewWidth = Math.Abs((double)chart.AxesX[0].ViewMaximum - (double)chart.AxesX[0].ViewMinimum);
-                var pixelPerWidth = chart.AxesX[0].ActualWidth / viewWidth;
-
-                pixelsSelected = selectionWidth * pixelPerWidth;
+                try
+                {
+                    // ViewMinimum/ViewMaximum keep click hit-testing correct while zoomed.
+                    pixelsSelected = AxisRange.PixelsSelected(
+                        Convert.ToDouble(selection.StartValue),
+                        Convert.ToDouble(e.XValue),
+                        Convert.ToDouble(chart.AxesX[0].ViewMinimum),
+                        Convert.ToDouble(chart.AxesX[0].ViewMaximum),
+                        chart.AxesX[0].ActualWidth);
+                }
+                catch (Exception)
+                {
+                    pixelsSelected = 0;
+                }
             }
 
-            if (pixelsSelected < PixelTolerance)
+            if (AxisRange.IsClick(pixelsSelected, PixelTolerance))
             {
                 // Single point selected (works while zoomed; e.XValue is in axis/data coordinates)
-                //var newScanIndex = x.ScanIndex((float)(double)selection.EndValue);
-                CurrentScanRange.Start = CurrentScanRange.End = (float)(double)selection.EndValue;
+                var clickValue = selection.EndValue ?? selection.StartValue ?? (e != null ? e.XValue : null);
+                if (clickValue == null)
+                {
+                    selection.Opacity = 0;
+                    SelectingRange = false;
+                    return;
+                }
 
+                CurrentScanRange.Start = CurrentScanRange.End = (float)Convert.ToDouble(clickValue);
                 DisplayNewSpectrum(CurrentScanRange);
             }
             else if (!ChromDragSelectsMs1Range(chart))
             {
                 // TIC Zoom mode: drag-to-zoom is handled by Visifire OnZoom; do not also sum a scan range.
+                // Do not assign StartValue/EndValue = null: Visifire TrendLine calls GetType() on the new value and throws.
                 selection.Opacity = 0;
-                selection.StartValue = null;
-                selection.EndValue = null;
             }
             else
             {
                 // Range selected (TIC Select-range mode, or BPI/XIC/BPM)
-                //var startScanIndex = x.ScanIndex((float)(double)selection.StartValue);
-                //var endScanIndex = x.ScanIndex((float)(double)e.XValue);
-                CurrentScanRange.Start = Math.Min((double)selection.StartValue, (double)e.XValue);
-                CurrentScanRange.End = Math.Max((double)selection.StartValue, (double)e.XValue);
-
-                //DisplayNewSpectrum(CurrentScanRange, "Full ms ");
-                DisplayNewSpectrum(CurrentScanRange, string.Empty, SpecMsLevel.MS);  // only sum MS1 scans
+                double rangeStart, rangeEnd;
+                if (selection.StartValue != null && e != null && e.XValue != null &&
+                    AxisRange.TryNormalize(Convert.ToDouble(selection.StartValue), Convert.ToDouble(e.XValue), out rangeStart, out rangeEnd))
+                {
+                    CurrentScanRange.Start = rangeStart;
+                    CurrentScanRange.End = rangeEnd;
+                    DisplayNewSpectrum(CurrentScanRange, string.Empty, SpecMsLevel.MS);  // only sum MS1 scans
+                }
             }
 
             SelectingRange = false;
@@ -4529,36 +4546,57 @@ namespace MSViewer
         /// </summary>
         private void ChromAxis_OnZoom(object sender, AxisZoomEventArgs e)
         {
-            // In Select-range mode ignore drag-zoom, but still honor toolbar Zoom Out / Unzoom.
-            if (_ticSelectRangeMode && !e.ShowAll && !e.ZoomOut) return;
-
-            var axis = sender as Visifire.Charts.Axis;
-            if (axis == null || e.MinValue == null || e.MaxValue == null) return;
-
-            double zoomMin = Convert.ToDouble(e.MinValue);
-            double zoomMax = Convert.ToDouble(e.MaxValue);
-            if (Math.Abs(zoomMax - zoomMin) < 0.0001) return;
-
-            axis.Zoom(zoomMin, zoomMax);
-
-            var chart = axis.Chart as Chart;
-            if (chart == null || chart.AxesY == null || chart.AxesY.Count == 0) return;
-
-            // Rescale Y to the visible RT window; clear on Unzoom/Show All for auto scale.
-            if (e.ShowAll)
+            try
             {
-                chart.AxesY[0].AxisMaximum = null;
-                return;
+                // In Select-range mode ignore drag-zoom, but still honor toolbar Zoom Out / Unzoom.
+                if (e == null) return;
+                if (_ticSelectRangeMode && !e.ShowAll && !e.ZoomOut) return;
+
+                var axis = sender as Visifire.Charts.Axis;
+                if (axis == null) return;
+
+                var chart = axis.Chart as Chart;
+
+                // Rescale Y to the visible RT window; clear on Unzoom/Show All for auto scale.
+                if (e.ShowAll)
+                {
+                    if (e.MinValue != null && e.MaxValue != null)
+                    {
+                        double showMin, showMax;
+                        if (AxisRange.TryNormalize(Convert.ToDouble(e.MinValue), Convert.ToDouble(e.MaxValue), out showMin, out showMax) &&
+                            AxisRange.HasWidth(showMin, showMax))
+                            axis.Zoom(showMin, showMax);
+                    }
+
+                    if (chart != null && chart.AxesY != null && chart.AxesY.Count > 0)
+                        chart.AxesY[0].AxisMaximum = null;
+                    return;
+                }
+
+                if (e.MinValue == null || e.MaxValue == null) return;
+
+                double zoomMin, zoomMax;
+                if (!AxisRange.TryNormalize(Convert.ToDouble(e.MinValue), Convert.ToDouble(e.MaxValue), out zoomMin, out zoomMax))
+                    return;
+                if (!AxisRange.HasWidth(zoomMin, zoomMax)) return;
+
+                axis.Zoom(zoomMin, zoomMax);
+
+                if (chart == null || chart.AxesY == null || chart.AxesY.Count == 0) return;
+
+                var data = chart.Series != null && chart.Series.Count > 0
+                    ? chart.Series[0].DataSource as SignalProcessing.PointSet
+                    : null;
+                if (data == null) return;
+
+                var ymax = data.GetMaxYValueForXRange(zoomMin, zoomMax);
+                if (ymax.HasValue && ymax.Value > 0)
+                    chart.AxesY[0].AxisMaximum = ymax.Value;
             }
-
-            var data = chart.Series != null && chart.Series.Count > 0
-                ? chart.Series[0].DataSource as SignalProcessing.PointSet
-                : null;
-            if (data == null) return;
-
-            var ymax = data.GetMaxYValueForXRange(zoomMin, zoomMax);
-            if (ymax.HasValue && ymax.Value > 0)
-                chart.AxesY[0].AxisMaximum = ymax.Value;
+            catch (Exception ex)
+            {
+                Debug.WriteLine("ChromAxis_OnZoom failed: " + ex);
+            }
         }
 
         private void zoomthespectrum(object sender, double axismaximum, double axisminimum)

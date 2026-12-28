@@ -416,6 +416,15 @@ namespace SignalProcessing
         /// <returns>The X Key or null if not found</returns>
         public double? GetKeyOfMaxYValueForXRange(double start, double end)
         {
+            double normalizedStart, normalizedEnd;
+            if (!AxisRange.TryNormalize(start, end, out normalizedStart, out normalizedEnd))
+                return null;
+
+            start = normalizedStart;
+            end = normalizedEnd;
+
+            if (this.Count == 0) return null;
+
             double? startkey = start, endkey = end;
 
             // if the start and end are not in the collection, get the closest value that is within the range
@@ -518,6 +527,12 @@ namespace SignalProcessing
                 if (this.ContainsKey(target)) return target;
 
                 if (this.Keys.Any() == false) return null;
+
+                double normalizedStart, normalizedEnd;
+                if (!AxisRange.TryNormalize(start, end, out normalizedStart, out normalizedEnd))
+                    return null;
+                start = normalizedStart;
+                end = normalizedEnd;
 
                 if (target < start || target > end) throw new IndexOutOfRangeException();
 
