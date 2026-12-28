@@ -94,8 +94,10 @@ namespace Science.Tests
             Assert.That(AutoScanStatus.ForHit(null), Is.EqualTo(AutoScanStatus.NoHit));
             Assert.That(AutoScanStatus.NoTags, Is.EqualTo("No tags"));
             Assert.That(AutoScanStatus.Error, Is.EqualTo("ERR"));
+            Assert.That(AutoScanStatus.Unsearched, Is.EqualTo("Unsearched"));
             Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.Exact), Is.True);
             Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.Error), Is.False);
+            Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.Unsearched), Is.False);
 
             var error = new AutoScanHit
             {

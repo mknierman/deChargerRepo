@@ -180,6 +180,7 @@ namespace DeCharger.Cli
                     AutoMergingEnabled = GetBool(options, "auto-merge", false),
                     AutoMergePrecursorToleranceDa = GetDouble(options, "merge-mass", 0.5),
                     AutoMergeRetentionTimeWindowMin = GetDouble(options, "merge-rt", 5),
+                    MaxThreads = GetInt(options, "threads", 0),
                     Log = msg => Console.Error.WriteLine(msg)
                 });
                 if (hits.Count == 0)
@@ -507,7 +508,7 @@ namespace DeCharger.Cli
             Console.WriteLine("decharger tags   --input <file> --scan <n> [--ppm 5] [--activation hcd] [--parent-mass m] [--out tags.json]");
             Console.WriteLine("decharger tags   --ions ions.json [--ppm 5] [--activation etd] [--out tags.json]");
             Console.WriteLine("decharger search --tags tags.json --fasta db.fa [--blast] [--blast-dir dir] [--work-dir dir] [--out hits.json]");
-            Console.WriteLine("decharger run    --input run.mzML --fasta db.fa [--activation hcd] [--scan 171,173] [--blast] [--format json|tsv] [--tsv] [--precursor-from-product] [--auto-merge] [--merge-mass 0.5] [--merge-rt 5] [--out <input>_decharger_results.json]");
+            Console.WriteLine("decharger run    --input run.mzML --fasta db.fa [--activation hcd] [--scan 171,173] [--blast] [--format json|tsv] [--tsv] [--precursor-from-product] [--auto-merge] [--merge-mass 0.5] [--merge-rt 5] [--threads n] [--out <input>_decharger_results.json]");
         }
     }
 }

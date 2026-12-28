@@ -24,6 +24,8 @@ namespace Science.Proteomics
 
         public const string Error = "ERR";
 
+        public const string Unsearched = "Unsearched";
+
         public static string ForHit(ProteinHit hit)
         {
             if (hit == null)

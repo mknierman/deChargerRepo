@@ -59,6 +59,12 @@ namespace Science.Proteomics
         public CancellationToken CancellationToken { get; set; }
 
         /// <summary>
+        /// Worker count for scan/group search. Values below 1 use
+        /// Environment.ProcessorCount - 1 (minimum 1).
+        /// </summary>
+        public int MaxThreads { get; set; }
+
+        /// <summary>
         /// Same flag as Detect Parent Charge Now (PrecursorFromProductEnabled).
         /// Agilent uses residual parent in the product scan; Thermo ignores it.
         /// </summary>
@@ -85,6 +91,7 @@ namespace Science.Proteomics
             AutoMergePrecursorToleranceDa = ScanAutoMerger.DefaultPrecursorToleranceDa;
             AutoMergeRetentionTimeWindowMin = ScanAutoMerger.DefaultRetentionTimeWindowMin;
             CancellationToken = default(CancellationToken);
+            MaxThreads = 0;
         }
     }
 
@@ -228,36 +235,55 @@ namespace Science.Proteomics
                 options.Activation != Activation.Unknown);
 
             Log(options, "Searching " + groups.Count + " scan groups from " + filtered.Count + " spectra.");
-            ReportProgress(options, 0, groups.Count, "Searching " + groups.Count + " scan groups.");
-            var index = 0;
-            foreach (var group in groups)
-            {
-                token.ThrowIfCancellationRequested();
-                index++;
-                var label = ScanLabel(group);
-                if (index == 1 || index % 25 == 0 || index == groups.Count)
-                    Log(options, "Scan " + label + " (" + index + "/" + groups.Count + ").");
-                ReportProgress(options, index, groups.Count, "Scan " + label + " (" + index + "/" + groups.Count + ").");
+            var searchStarted = DateTime.UtcNow;
+            ReportProgress(options, 0, groups.Count, AutoScanConcurrency.FormatProgress(0, groups.Count, searchStarted, "scan groups"));
 
-                AutoScanHit row;
-                try
+            var maxThreads = AutoScanConcurrency.ClampMaxThreads(options.MaxThreads);
+            var mapped = AutoScanConcurrency.Map(
+                groups,
+                maxThreads,
+                token,
+                (group, index) =>
                 {
-                    row = SearchGroup(run, fasta, client, options, group, token);
-                }
-                catch (OperationCanceledException)
+                    var label = ScanLabel(group);
+                    if (index == 0 || (index + 1) % 25 == 0 || index + 1 == groups.Count)
+                        Log(options, "Scan " + label + " (" + (index + 1) + "/" + groups.Count + ").");
+                    return SearchGroup(run, fasta, client, options, group, token);
+                },
+                (index, row) =>
                 {
-                    throw;
-                }
-                catch (Exception ex)
+                    hits.Add(row);
+                    Emit(options, row);
+                },
+                (done, total) => ReportProgress(
+                    options,
+                    done,
+                    total,
+                    AutoScanConcurrency.FormatProgress(done, total, searchStarted, "scan groups")),
+                (group, index) => UnsearchedHit(group),
+                (group, index, ex) =>
                 {
-                    row = BaseHit(group[0], group);
+                    var row = BaseHit(group[0], group);
                     row.Status = AutoScanStatus.Error;
                     row.ErrorDetail = ex.Message;
-                    Log(options, "ERR scan " + label + ": " + ex.Message);
-                }
+                    Log(options, "ERR scan " + ScanLabel(group) + ": " + ex.Message);
+                    return row;
+                });
 
-                hits.Add(row);
-                Emit(options, row);
+            if (hits.Count == 0 && mapped != null)
+            {
+                foreach (var row in mapped)
+                {
+                    if (row != null)
+                        hits.Add(row);
+                }
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                Log(options, "Auto Scan cancelled after " + CountSearched(hits) + " searched scan groups.");
+                ReportProgress(options, CountSearched(hits), groups.Count, "Auto Scan cancelled. " + CountSearched(hits) + "/" + groups.Count + " scan groups kept.");
+                return hits;
             }
 
             Log(options, "Finished with " + hits.Count + " searched scan groups.");
@@ -387,6 +413,26 @@ namespace Science.Proteomics
             return row;
         }
 
+        static AutoScanHit UnsearchedHit(List<SpectrumInfo> group)
+        {
+            var parent = group != null && group.Count > 0 ? group[0] : new SpectrumInfo();
+            var row = BaseHit(parent, group);
+            row.Status = AutoScanStatus.Unsearched;
+            row.ErrorDetail = "Not searched because Auto Scan was cancelled.";
+            return row;
+        }
+
+        static int CountSearched(List<AutoScanHit> hits)
+        {
+            var count = 0;
+            foreach (var hit in hits)
+            {
+                if (hit != null && hit.Status != AutoScanStatus.Unsearched)
+                    count++;
+            }
+            return count;
+        }
+
         static AutoScanHit BaseHit(SpectrumInfo parent, List<SpectrumInfo> group)
         {
             return new AutoScanHit
@@ -433,13 +479,18 @@ namespace Science.Proteomics
 
         static List<SpectrumInfo> LoadParents(MsRun run, AutoScanOptions options, CancellationToken token)
         {
+            var started = DateTime.UtcNow;
             return run.DetectParentMasses(
                 token,
                 options.StartScan,
                 options.EndScan,
                 options.ScanNumbers,
                 options.PrecursorFromProduct,
-                (current, total, message) => ReportProgress(options, current, total, message));
+                (current, total, message) => ReportProgress(
+                    options,
+                    current,
+                    total,
+                    AutoScanConcurrency.FormatProgress(current, total, started, "scans")));
         }
     }
 }

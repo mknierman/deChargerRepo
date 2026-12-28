@@ -101,12 +101,18 @@ namespace MassSpectrometry
 
         public List<Cluster> DetectIons(int scan, int minCharge = 1, int maxCharge = 40)
         {
-            return Provider.DetectIons(scan, minCharge, maxCharge);
+            lock (Provider)
+            {
+                return Provider.DetectIons(scan, minCharge, maxCharge);
+            }
         }
 
         public string GetActivationType(int scan)
         {
-            return Provider.GetActivationType(scan);
+            lock (Provider)
+            {
+                return Provider.GetActivationType(scan);
+            }
         }
 
         public bool ContainsScan(int scan)
@@ -130,7 +136,10 @@ namespace MassSpectrometry
 
         public SpectrumInfo GetParentInfo(int scan)
         {
-            return Provider.GetParentInfo(scan);
+            lock (Provider)
+            {
+                return Provider.GetParentInfo(scan);
+            }
         }
 
         public List<SpectrumInfo> GetInitialParentInfo()

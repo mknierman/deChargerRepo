@@ -89,6 +89,7 @@
   <ItemGroup>
     <Compile Include="ActivationScanFilter.cs" />
     <Compile Include="AminoAcidHelpers.cs" />
+    <Compile Include="AutoScanConcurrency.cs" />
     <Compile Include="AutoScanJob.cs" />
     <Compile Include="AutoScanStatus.cs" />
     <Compile Include="BlastMatchPolicy.cs" />

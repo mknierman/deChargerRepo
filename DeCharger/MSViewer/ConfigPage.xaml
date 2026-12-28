@@ -459,6 +459,20 @@
             Margin="500,396,0,0"
             VerticalAlignment="Top"
             Width="42" />
+        <Label
+            Content="Auto Scan max threads"
+            ToolTip="Worker threads used while Auto Scan searches scans or merge groups. Default is processor count minus 1, minimum 1."
+            HorizontalAlignment="Left"
+            Margin="560,372,0,0"
+            VerticalAlignment="Top" />
+        <TextBox
+            Text="{Binding AutoScanMaxThreads, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
+            ToolTip="Minimum 1. Leave the default to use one less than the processor count."
+            Height="20"
+            HorizontalAlignment="Left"
+            Margin="700,376,0,0"
+            VerticalAlignment="Top"
+            Width="36" />
         <CheckBox
             Content="Native Spectral Averaging"
             ToolTip="When Averaging spectra, use the native API (when available) to do the averaging.  "
