@@ -133,6 +133,7 @@ namespace MSViewer
         private List<AminoAcidMatch> MassFlags = new List<AminoAcidMatch>();
 
         private CancellationTokenSource cTokenSource = null;
+        private bool autoScanRunning = false;
 
         /// <summary>
         /// Used to set scaling based on forward or reverse spectrum is selected
@@ -2992,6 +2993,8 @@ namespace MSViewer
         /// <returns></returns>
         private IEnumerable<SearchResult> SearchDatabaseServer(IEnumerable<string> searchTags, IEnumerable<FindSequenceTags.SequenceTag> allTags, SuperSpectrum spec, bool preferBlast = true, CancellationToken cToken = default(CancellationToken), bool throwUIExceptions = false)
         {
+            lock (db)
+            {
             var results = new List<SearchResult>();
             string selectedSpecies = "'" + string.Join(",", App.DistinctSpecies.Where(a => a.IsSelected).Select(a => a.SpeciesID)) + "'";
 
@@ -3107,6 +3110,7 @@ namespace MSViewer
 
             return results;
             //return results.DistinctBy(r => r.Accession);
+            }
         }
 
         private IEnumerable<SearchResult> SearchforSequence(string sequence, IEnumerable<FindSequenceTags.SequenceTag> currentTags, SuperSpectrum spec) //IEnumerable<Cluster> ions, int ParentZ, string ScanNumbers, ref bool totalcount, double parentMass = 0, bool Dontshowall = false, List<string> BlastSequences = null)
@@ -6333,6 +6337,9 @@ namespace MSViewer
 
         private void btnBrowse_Click(object sender, RoutedEventArgs e)
         {
+            if (autoScanRunning)
+                return;
+
             string contents = string.Empty;
 
             OpenFileDialog odlg = new OpenFileDialog();
@@ -8781,10 +8788,7 @@ namespace MSViewer
             //revseq.Clear();
             //Dictionary<double, string> massLookup = null;
 
-            Dispatcher.Invoke(new Action(() =>
-            {
-                MassLookupToUse = chkDipeptides.IsChecked.Value ? ComboMassLookup : MassLookup;
-            }));
+            var massLookupToUse = MassLookupToUse ?? MassLookup;
 
             try
             {
@@ -8830,7 +8834,7 @@ namespace MSViewer
                             // TODO: Secondarily, snap to nearest peak!
 
                             // Search for Masses that match within our tolerance
-                            var matches = (from m in MassLookupToUse
+                            var matches = (from m in massLookupToUse
                                            let difference = Math.Abs(m.Key - Math.Abs(offset))
                                            where difference <= dif
                                            orderby difference
@@ -8956,10 +8960,7 @@ namespace MSViewer
             List<InitialAA> values = new List<InitialAA>();
             int index = 1;
             seq.Clear();
-            Dispatcher.Invoke(new Action(() =>
-            {
-                MassLookupToUse = chkDipeptides.IsChecked.Value ? ComboMassLookup : MassLookup;
-            }));
+            var massLookupToUse = MassLookupToUse ?? MassLookup;
 
             try
             {
@@ -9031,7 +9032,7 @@ namespace MSViewer
                             //}
 
                             // Search for Masses that match within our tolerance
-                            var matches = (from m in MassLookupToUse
+                            var matches = (from m in massLookupToUse
                                            let difference = Math.Abs(m.Key - Math.Abs(offset))
                                            where difference <= dif
                                            orderby difference
@@ -9114,7 +9115,7 @@ namespace MSViewer
                     //        }
 
                     //        // Search for Masses that match within our tolerance
-                    //        var matches = (from m in MassLookupToUse
+                    //        var matches = (from m in massLookupToUse
                     //                       let difference = Math.Abs(m.Key - Math.Abs(offset))
                     //                       where difference <= dif
                     //                       orderby difference
@@ -9177,7 +9178,7 @@ namespace MSViewer
                     //        }
 
                     //        // Search for Masses that match within our tolerance
-                    //        var matches = (from m in MassLookupToUse
+                    //        var matches = (from m in massLookupToUse
                     //                       let difference = Math.Abs(m.Key - Math.Abs(offset))
                     //                       where difference <= dif
                     //                       orderby difference
@@ -13999,12 +14000,45 @@ namespace MSViewer
 
         private ObservableCollection<SearchResult> publicresults = new ObservableCollection<SearchResult>();
 
+        int ResolveAutoScanMaxThreads()
+        {
+            return AutoScanConcurrency.ClampMaxThreads(Properties.Settings.Default.AutoScanMaxThreads);
+        }
+
+        void SetAutoScanSharedStateLocked(bool locked)
+        {
+            autoScanRunning = locked;
+            var browseButton = FindName("btnBrowse") as System.Windows.Controls.Button;
+            if (browseButton != null)
+                browseButton.IsEnabled = !locked;
+            if (btnSequenceSearchSource != null)
+                btnSequenceSearchSource.IsEnabled = !locked;
+            if (chkDipeptides != null)
+                chkDipeptides.IsEnabled = !locked;
+            if (txtStart != null)
+                txtStart.IsEnabled = !locked;
+            if (txtEnd != null)
+                txtEnd.IsEnabled = !locked;
+            DechargerVM.ConfigCommand.CanExecuteAction = locked ? new Predicate<object>(_ => false) : new Predicate<object>(_ => true);
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        SearchResult MakeAutoScanStatusRow(List<SpectrumInfo> group, string description)
+        {
+            return new SearchResult
+            {
+                ScanNumbers = group == null ? string.Empty : string.Join(",", group.Select(s => s.ScanNumber)),
+                Description = description,
+                Sequence = string.Empty,
+                DontShowall = true
+            };
+        }
+
         private void btnGenerateSearchSummary_Click(object sender, RoutedEventArgs e)
         {
             if (cTokenSource != null)
             {
                 cTokenSource.Cancel();
-                btnGenerateSearchSummary.IsEnabled = false;
                 return;
             }
 
@@ -14049,6 +14083,8 @@ namespace MSViewer
             btnGenerateSearchSummary.Content = "Cancel";
             genTime = DateTime.Now;
             genTimer.Start();
+            SetAutoScanSharedStateLocked(true);
+            MassLookupToUse = chkDipeptides.IsChecked == true ? ComboMassLookup : MassLookup;
 
             //string currentfilename = path + "\\AutoScanResults" + "\\" + DechargerVM.SpectralDataFilename + "_AutoScanResults" + ".csv";
             //currentfilename = filenamegenerator(currentfilename);
@@ -14092,11 +14128,12 @@ namespace MSViewer
 
             cTokenSource = new CancellationTokenSource();
             var cToken = cTokenSource.Token;
-
-            ParallelOptions prlop = new ParallelOptions();
-            prlop.MaxDegreeOfParallelism = usingParallel ? Math.Max(Environment.ProcessorCount - 2, 1) : 1;
-            if (System.Diagnostics.Debugger.IsAttached) prlop.MaxDegreeOfParallelism = 1;
-            prlop.CancellationToken = cToken;
+            var maxThreads = ResolveAutoScanMaxThreads();
+            var sequenceTagLength = Properties.Settings.Default.SequenceTagLength;
+            var useThoroughSearch = Properties.Settings.Default.UseThoroughSearch;
+            var useBlast = Properties.Settings.Default.UseBlast;
+            var autoMergingEnabled = Properties.Settings.Default.AutoMergingEnabled;
+            var activationOverride = Properties.Settings.Default.ActivationOverride;
 
             //StringBuilder AlltheSequencetagsfromallscans = new StringBuilder();
 
@@ -14136,6 +14173,8 @@ namespace MSViewer
                     double progress = 0;
                     double newProgress = 0;
 
+                    var parentStarted = DateTime.UtcNow;
+                    var parentTotal = Math.Max(1, (end + 1) - start);
                     for (int aScanNum = start; aScanNum <= end; aScanNum++)
                     {
                         if (cToken.IsCancellationRequested)
@@ -14143,16 +14182,18 @@ namespace MSViewer
 
                         scanInfoList.AddSkipNull(MainPointProvider.GetParentInfo(aScanNum));
 
-                        newProgress = ((double)aScanNum / ((end + 1) - start)) * 100;
+                        var parentDone = (aScanNum - start) + 1;
+                        newProgress = (parentDone * 100.0) / parentTotal;
 
                         if ((int)progress < (int)newProgress)
                         {
                             progress = newProgress;
-                            // Updating the UI is expensive, so only do it when the percentage has changed.
+                            var parentMessage = "Detecting Parent Masses: " + AutoScanConcurrency.FormatProgress(parentDone, parentTotal, parentStarted, "scans");
+                            var parentPercent = (int)progress;
                             Dispatcher.BeginInvoke((Action)(() =>
                             {
-                                bsyforAutoScan.Value = (int)progress;
-                                lblAutoScanNumberofScans.Content = "Detecting Parent Masses: " + bsyforAutoScan.Value + "%";
+                                bsyforAutoScan.Value = parentPercent;
+                                lblAutoScanNumberofScans.Content = parentMessage;
                             }));
                         }
                     }
@@ -14174,10 +14215,10 @@ namespace MSViewer
                     {
                         if (sil.IsMergeMember) continue;
 
-                        if (Properties.Settings.Default.AutoMergingEnabled)
+                        if (autoMergingEnabled)
                         {
                             // find other scans close to si in RT and Parent Mass
-                            var scanGroup = scanInfoList.Where(s => s.ParentIon != null && (s.IsMergeMember == false) && (Math.Abs(s.ParentMass.Value - sil.ParentMass.Value) < groupingMassDelta) && (Math.Abs(s.RetentionTime.Value - sil.RetentionTime.Value) < groupingTimeDelta) && (string.IsNullOrEmpty(Properties.Settings.Default.ActivationOverride) == false ? true : MassSpectrometry.MassSpecExtensions.CanMergeActivations(sil.Activation, s.Activation)));
+                            var scanGroup = scanInfoList.Where(s => s.ParentIon != null && (s.IsMergeMember == false) && (Math.Abs(s.ParentMass.Value - sil.ParentMass.Value) < groupingMassDelta) && (Math.Abs(s.RetentionTime.Value - sil.RetentionTime.Value) < groupingTimeDelta) && (string.IsNullOrEmpty(activationOverride) == false ? true : MassSpectrometry.MassSpecExtensions.CanMergeActivations(sil.Activation, s.Activation)));
                             mergeGroups.Add(scanGroup.ToList());
 
                             foreach (var aScan in scanGroup) aScan.IsMergeMember = true;
@@ -14194,116 +14235,91 @@ namespace MSViewer
                         lblAutoScanNumberofScans.Content = "Searching for de novo tags and proteins. ";
                     }));
 
-                    progress = 0;
-                    newProgress = 0;
-
-                    var totalIonCurrent = mergeGroups.Sum(mg => mg.Sum(si => si.Intensity));
-
-                    // iterate through singles and groups in descending intensity order
-                    Parallel.ForEach(mergeGroups.OrderByDescending(s => s.Sum(x => x.Intensity)), prlop, aScanInfoGroup =>
+                    var orderedGroups = mergeGroups.OrderByDescending(s => s.Sum(x => x.Intensity)).ToList();
+                    var searchStarted = DateTime.UtcNow;
+                    Dispatcher.BeginInvoke((Action)(() =>
                     {
-                        // Generate a single spectrum object with merged or single spectrum as needed
-                        var spectrum = new SuperSpectrum(MainPointProvider, aScanInfoGroup.Select(sig => sig.ScanNumber).ToArray());
+                        bsyforAutoScan.Value = 0;
+                        lblAutoScanNumberofScans.Content = AutoScanConcurrency.FormatProgress(0, orderedGroups.Count, searchStarted, "merge groups");
+                    }));
 
-                        //IEnumerable<SearchResult> tagResults = new List<SearchResult>();
-                        var modifications = new List<double>();
-                        var mdf = new ModificationsList();
-
-                        // Find tags in forward direction
-                        var denovoTags = FindAllSequenceTagsWithoutModifications(spectrum.Ions, modifications, ref mdf, spectrum.ParentIon.MonoMass, true, cToken)
-                                                     .Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength)
-                                                     .OrderByDescending(a => a.Sequence.Length)
-                                                     .ToList();
-
-                        // Find tags in reverse direction -- really needed?
-                        //denovoTags.AddRange(FindAllSequenceTagsWithoutModifications(spectrum.Ions, modifications, ref mdf, spectrum.ParentIon.MonoMass, false)
-                        //                                                            .OrderByDescending(a => a.Sequence.Length)
-                        //                                                            .Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength)
-                        //                                                            .ToList());
-
-                        //denovoTags = denovoTags.GroupBy(a => a.RawSequence).Select(a => a.First()).ToList();
-
-                        var results = new List<SearchResult>();
-
-                        var tagsToSearch = denovoTags.Where(t => t.Sequence.Length >= Properties.Settings.Default.SequenceTagLength);
-
-                        if (tagsToSearch.Any())
+                    AutoScanConcurrency.Map(
+                        orderedGroups,
+                        maxThreads,
+                        cToken,
+                        (aScanInfoGroup, groupIndex) =>
                         {
-                            Debug.Print("Tags found for Scan " + string.Join(",", aScanInfoGroup.Select(s => s.ScanNumber)));
-                            Debug.Print(string.Join("\n", tagsToSearch.Select(t => t.Sequence)));
-                        }
+                            cToken.ThrowIfCancellationRequested();
+                            var spectrum = new SuperSpectrum(MainPointProvider, aScanInfoGroup.Select(sig => sig.ScanNumber).ToArray());
+                            var modifications = new List<double>();
+                            var mdf = new ModificationsList();
 
-                        if (Properties.Settings.Default.UseThoroughSearch == false && tagsToSearch.Count() > 2)
+                            var denovoTags = FindAllSequenceTagsWithoutModifications(spectrum.Ions, modifications, ref mdf, spectrum.ParentIon.MonoMass, true, cToken)
+                                                         .Where(a => a.Sequence.Length >= sequenceTagLength)
+                                                         .OrderByDescending(a => a.Sequence.Length)
+                                                         .ToList();
+
+                            var results = new List<SearchResult>();
+                            var tagsToSearch = denovoTags.Where(t => t.Sequence.Length >= sequenceTagLength);
+
+                            if (tagsToSearch.Any())
+                            {
+                                Debug.Print("Tags found for Scan " + string.Join(",", aScanInfoGroup.Select(s => s.ScanNumber)));
+                                Debug.Print(string.Join("\n", tagsToSearch.Select(t => t.Sequence)));
+                            }
+
+                            if (useThoroughSearch == false && tagsToSearch.Count() > 2)
+                            {
+                                var tempTags = new List<FindSequenceTags.SequenceTag>();
+                                tempTags.Add(tagsToSearch.OrderByDescending(t => t.Sequence.Length).MinBy(t => t.Score));
+                                tempTags.Add(tagsToSearch.Except(tempTags).OrderBy(t => t.Score).MaxBy(t => t.Sequence.Length));
+                                tagsToSearch = tempTags;
+                            }
+
+                            Debug.Print("Searching " + tagsToSearch.Count() + " tags");
+
+                            results.AddRange(SearchForProteins(tagsToSearch.Select(t => t.Sequence), denovoTags.Where(tag => tag.Sequence.Length >= sequenceTagLength), spectrum, useBlast, cToken, false));
+
+                            if (results.Any() == false)
+                                return null;
+
+                            var topHit = results.MaxBy(x => x.TagHits * (x.IsBlastResult ? x.BlastTag.Length : x.QueryTag.Length));
+                            topHit.ApplySpectrumDetails(spectrum);
+                            topHit.DontShowall = true;
+                            topHit.IsAutoScanIdentified = true;
+                            topHit.TagCount = denovoTags.Count();
+                            topHit.allspectrums = aScanInfoGroup;
+                            topHit.TagForTopProtein = topHit.BlastedTagForTopProtein;
+                            return topHit;
+                        },
+                        (groupIndex, topHit) =>
                         {
-                            var tempTags = new List<FindSequenceTags.SequenceTag>();
-                            tempTags.Add(tagsToSearch.OrderByDescending(t => t.Sequence.Length).MinBy(t => t.Score));  // best score
-                            tempTags.Add(tagsToSearch.Except(tempTags).OrderBy(t => t.Score).MaxBy(t => t.Sequence.Length));  // longest
-                            tagsToSearch = tempTags;
-                        }
-
-                        Debug.Print("Searching " + tagsToSearch.Count() + " tags");
-
-                        results.AddRange(SearchForProteins(tagsToSearch.Select(t => t.Sequence), denovoTags.Where(tag => tag.Sequence.Length >= Properties.Settings.Default.SequenceTagLength), spectrum, Properties.Settings.Default.UseBlast, cToken, false));
-
-                        //foreach (var aTag in tagsToSearch) /// Properties.Settings.Default.SequenceTagLength)
-                        //{
-                        //    try
-                        //    {
-                        //        results.AddRange(SearchforSequence(aTag.Sequence, denovoTags.Where(tag => tag.Sequence.Length >= Properties.Settings.Default.SequenceTagLength), spectrum));
-
-                        //        if (cToken.IsCancellationRequested)
-                        //            return;  // this should never happen
-
-                        //        //TODO: get rid of this warningException.  Pass in a UI argument that tells the function to abort without exception when count is maxxed out.
-                        //    }
-                        //    catch (WarningException)
-                        //    {
-                        //        Debug.Print("warningException caught");
-                        //        continue;
-                        //    }
-                        //}
-
-                        newProgress += aScanInfoGroup.Sum(sig => sig.Intensity);
-
-                        if ((int)((newProgress / totalIonCurrent) * 100) > (int)((progress / totalIonCurrent) * 100))
+                            if (topHit == null)
+                                return;
+                            Dispatcher.BeginInvoke((Action)(() => DechargerVM.SearchResults.Add(topHit)));
+                        },
+                        (done, total) =>
                         {
-                            progress = newProgress;
-
+                            var message = "Searching for de novo tags and proteins: " + AutoScanConcurrency.FormatProgress(done, total, searchStarted, "merge groups");
+                            var percent = total > 0 ? Math.Min(100, (int)((done * 100.0) / total)) : 0;
                             Dispatcher.BeginInvoke((Action)(() =>
                             {
-                                bsyforAutoScan.Value = (int)((progress / totalIonCurrent) * 100);
-                                lblAutoScanNumberofScans.Content = "Searching for de novo tags and proteins: " + bsyforAutoScan.Value + "%";
+                                bsyforAutoScan.Value = percent;
+                                lblAutoScanNumberofScans.Content = message;
                             }));
-                        }
-
-                        //TODO: Add result anyway for de novo tab!
-                        if (results.Any() == false) return;  // no matches?  exit here...
-
-                        // Pick the best alignment from the results by which one has the most string matches to tags ??
-                        var topHit = results.MaxBy(x => x.TagHits * (x.IsBlastResult ? x.BlastTag.Length : x.QueryTag.Length));  // use expect score to rank for blast hits?
-
-                        topHit.ApplySpectrumDetails(spectrum);
-                        topHit.DontShowall = true;
-                        topHit.IsAutoScanIdentified = true;
-                        topHit.TagCount = denovoTags.Count();
-                        topHit.allspectrums = aScanInfoGroup;  //specs;
-                        topHit.TagForTopProtein = topHit.BlastedTagForTopProtein;  // denovoTags.MaxBy(t => t.Sequence.Length).Sequence;
-
-                        // Add the search hit to our results collection VM bound to the UI
-                        lock (mainWindow)
-                        {
-                            Dispatcher.BeginInvoke((Action)(() =>
-                            {
-                                //searchHit.IsConfirmed = UpdateCurrentConfirmSequence(searchHit);
-                                DechargerVM.SearchResults.Add(topHit);
-                            }), System.Windows.Threading.DispatcherPriority.Normal, null);
-                        }
-                    });
+                        },
+                        (aScanInfoGroup, groupIndex) => MakeAutoScanStatusRow(aScanInfoGroup, "Unsearched"),
+                        (aScanInfoGroup, groupIndex, ex) => MakeAutoScanStatusRow(aScanInfoGroup, "ERR: " + ex.Message));
 
                     Dispatcher.BeginInvoke((Action)(() =>
                     {
-                        lblAutoScanNumberofScans.Content = "Auto Scan Complete";
-                        bsyforAutoScan.Value = 100;
+                        if (cToken.IsCancellationRequested)
+                            lblAutoScanNumberofScans.Content = "Auto Scan was cancelled.";
+                        else
+                        {
+                            lblAutoScanNumberofScans.Content = "Auto Scan Complete";
+                            bsyforAutoScan.Value = 100;
+                        }
                     }));
                 }
                 catch (OperationCanceledException)
@@ -14317,8 +14333,6 @@ namespace MSViewer
                         //bsyforAutoScan.Value = scanInfoList.Count;
                         lblAutoScanNumberofScans.Content = "Auto Scan was cancelled.  ";
                     }), System.Windows.Threading.DispatcherPriority.Normal, null);
-
-                    cTokenSource.Dispose();
                 }
                 catch (Exception ex)
                 {
@@ -14344,6 +14358,7 @@ namespace MSViewer
                         //bsyforAutoScan.IsIndeterminate = false;
                         btnGenerateSearchSummary.IsEnabled = true;
                         btnGenerateSearchSummary.Content = "Generate";
+                        SetAutoScanSharedStateLocked(false);
                         genTimer.Stop();
                         DechargerVM.SearchEndTime = DateTime.Now;
                         //XmlSerializer serializer = new XmlSerializer(typeof(SequenceSearchList));
@@ -15090,6 +15105,9 @@ namespace MSViewer
 
         private void btnSequenceSearchSource_Click(object sender, RoutedEventArgs e)
         {
+            if (autoScanRunning)
+                return;
+
             string Applicationname = Assembly.GetExecutingAssembly().GetName().Name;
 
             if (App.lstFasta == null || App.lstFasta.Any() == false) return;

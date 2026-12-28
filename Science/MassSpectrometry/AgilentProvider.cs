@@ -350,6 +350,8 @@ public class AgilentProvider : IMSProvider, IDisposable
 
             //if this.ScanType == 
 
+            lock (this)
+            {
             IMsdrPeakFilter filter1 = new MsdrPeakFilter();
             //filter1.AbsoluteThreshold = 10;
 
@@ -403,6 +405,7 @@ public class AgilentProvider : IMSProvider, IDisposable
 
 
             return new PointSet(spec2.XArray, spec2.YArray);
+            }
         }
     }
 

@@ -51,6 +51,9 @@ namespace MSViewer
         {
             InitializeComponent();
 
+            if (Properties.Settings.Default.AutoScanMaxThreads <= 0)
+                Properties.Settings.Default.AutoScanMaxThreads = Math.Max(1, Environment.ProcessorCount - 1);
+
             Properties.Settings.Default.PropertyChanged += Default_PropertyChanged;
 
             //MinThresholdAgilentMS1 = Properties.Settings.Default.MinAgilentThresholdMS1;
