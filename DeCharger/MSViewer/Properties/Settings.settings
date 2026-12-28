@@ -1657,5 +1657,8 @@ dHex(2)Hex(4)HexNAc(5)	dHex(2) Hex(4) HexNAc(5)	1955.723975</Value>
     <Setting Name="IsotopeTable" Type="System.String" Scope="User">
       <Value Profile="(Default)">ProteinAveragineCache.dat;OligoAveragineCache.dat</Value>
     </Setting>
+    <Setting Name="AutoScanMaxThreads" Type="System.Int32" Scope="User">
+      <Value Profile="(Default)">0</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

@@ -1783,5 +1783,17 @@ U	306.0252""")]
                 this["IsotopeTable"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0")]
+        public int AutoScanMaxThreads {
+            get {
+                return ((int)(this["AutoScanMaxThreads"]));
+            }
+            set {
+                this["AutoScanMaxThreads"] = value;
+            }
+        }
     }
 }
