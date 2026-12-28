@@ -864,6 +864,10 @@ namespace MSViewer
         { 
             get
             {
+                if (this.IsBlastResult && BlastTagEnd >= BlastTagStart && BlastTagEnd > 0)
+                    return BlastTagEnd;
+                if (string.IsNullOrEmpty(QueryTag))
+                    return tStart;
                 return tStart + QueryTag.Length - 1 ;
             }
         }
@@ -886,9 +890,16 @@ namespace MSViewer
                 //                     Protein Match =  PSSSIISSPMT
                 //                          BlastTag =  PCSALLSSPMT
 
-                if (BlastQueryStart == BlastQueryEnd) return null;
+                if (string.IsNullOrEmpty(BlastedTagForTopProtein))
+                    return null;
+                if (BlastQueryStart <= 0 || BlastQueryEnd <= 0 || BlastQueryStart == BlastQueryEnd)
+                    return null;
 
-                return BlastedTagForTopProtein.Substring(BlastQueryStart - 1, (BlastQueryEnd - BlastQueryStart) + 1);
+                int start = BlastQueryStart - 1;
+                int length = (BlastQueryEnd - BlastQueryStart) + 1;
+                if (start < 0 || length <= 0 || start + length > BlastedTagForTopProtein.Length)
+                    return BlastedTagForTopProtein;
+                return BlastedTagForTopProtein.Substring(start, length);
 
                 //return Sequence.Substring(BlastTagStart, BlastTagEnd - BlastTagStart).Replace("I", "L");
             }  
@@ -1431,17 +1442,20 @@ namespace MSViewer
             {
                 var queryAA = QueryTag[i];
                 
-                if ((BlastQueryStart - 1 > i) || (BlastQueryEnd - 1 < i))
+                if ((BlastQueryStart - 1 > i) || (BlastQueryEnd - 1 < i) || string.IsNullOrEmpty(Sequence))
                 {
-                    // we are outside the bounds of the tag, so this AA is an automatic mismatch
                     scores.Add(i, AminAcidConfidence.Gap);
+                    continue;
                 }
-                else 
-                {
-                    var proteinAA = Sequence[(BlastTagStart - BlastQueryStart) + i];
 
-                    scores.Add(i, queryAA.AminoAcidCompare(proteinAA));
+                int proteinIndex = BlastTagStart - 1 + (i - (BlastQueryStart - 1));
+                if (proteinIndex < 0 || proteinIndex >= Sequence.Length)
+                {
+                    scores.Add(i, AminAcidConfidence.Gap);
+                    continue;
                 }
+
+                scores.Add(i, queryAA.AminoAcidCompare(Sequence[proteinIndex]));
             }
 
             //TODO: mark gaps as Blue if they are a mass match
