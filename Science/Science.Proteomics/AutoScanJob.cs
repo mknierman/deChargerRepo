@@ -64,6 +64,12 @@ namespace Science.Proteomics
         /// </summary>
         public bool PrecursorFromProduct { get; set; }
 
+        public bool AutoMergingEnabled { get; set; }
+
+        public double AutoMergePrecursorToleranceDa { get; set; }
+
+        public double AutoMergeRetentionTimeWindowMin { get; set; }
+
         public AutoScanOptions()
         {
             Ppm = 5;
@@ -75,6 +81,9 @@ namespace Science.Proteomics
             StartScan = -1;
             EndScan = -1;
             PrecursorFromProduct = true;
+            AutoMergingEnabled = false;
+            AutoMergePrecursorToleranceDa = ScanAutoMerger.DefaultPrecursorToleranceDa;
+            AutoMergeRetentionTimeWindowMin = ScanAutoMerger.DefaultRetentionTimeWindowMin;
             CancellationToken = default(CancellationToken);
         }
     }
@@ -83,6 +92,8 @@ namespace Science.Proteomics
     {
         public int Scan { get; set; }
 
+        public string ScanNumbers { get; set; }
+
         public double? ParentMass { get; set; }
 
         public int? ParentZ { get; set; }
@@ -90,6 +101,10 @@ namespace Science.Proteomics
         public double? RetentionTime { get; set; }
 
         public string Activation { get; set; }
+
+        public string Status { get; set; }
+
+        public string ErrorDetail { get; set; }
 
         public string Tag { get; set; }
 
@@ -115,6 +130,8 @@ namespace Science.Proteomics
 
         public bool IsReverse { get; set; }
 
+        public int MismatchCount { get; set; }
+
         public List<FindSequenceTags.SequenceTag> Tags { get; set; }
 
         public List<Cluster> Ions { get; set; }
@@ -126,11 +143,16 @@ namespace Science.Proteomics
         public int PeptideEnd { get; set; }
 
         public double? DeltaMass { get; set; }
+
+        public double? NTermDeltaMass { get; set; }
+
+        public double? CTermDeltaMass { get; set; }
     }
 
     /// <summary>
-    /// Sequential MS2 walk: detect, tag, search, keep one top hit per scan.
-    /// No Parallel.ForEach and no 0.5 Da cluster merge.
+    /// Sequential MS2 walk: filter by activation, optionally merge by precursor
+    /// and retention time, tag, match exactly, and BLAST only scans with no exact hit.
+    /// Every searched scan or merge group is returned with a status.
     /// </summary>
     public static class AutoScanJob
     {
@@ -172,60 +194,127 @@ namespace Science.Proteomics
                     && (!parent.ParentMass.HasValue || parent.ParentMass.Value <= 0))
                     continue;
 
-                if (string.IsNullOrWhiteSpace(parent.Activation))
+                try
                 {
-                    try
-                    {
+                    if (string.IsNullOrWhiteSpace(parent.Activation))
                         parent.Activation = run.GetActivationType(parent.ScanNumber);
-                    }
-                    catch
+                }
+                catch (Exception ex)
+                {
+                    if (options.Activation != Activation.Unknown)
                     {
+                        var failed = BaseHit(parent, null);
+                        failed.Status = AutoScanStatus.Error;
+                        failed.ErrorDetail = "Activation lookup failed: " + ex.Message;
+                        hits.Add(failed);
+                        Emit(options, failed);
+                        continue;
                     }
+                    Log(options, "Activation lookup failed for scan " + parent.ScanNumber + ": " + ex.Message);
                 }
 
-                var scanActivation = ActivationParser.Parse(parent.Activation);
-                if (!restrictToListedScans && options.Activation != Activation.Unknown && scanActivation != options.Activation)
-                    continue;
                 worklist.Add(parent);
             }
 
-            if (worklist.Count == 0 && !restrictToListedScans && options.Activation != Activation.Unknown)
-            {
-                foreach (var parent in parents)
-                {
-                    if (parent == null || (parent.MsLevel == SpecMsLevel.MS
-                        && (!parent.ParentMass.HasValue || parent.ParentMass.Value <= 0)))
-                        continue;
-                    worklist.Add(parent);
-                }
-            }
+            var filtered = ActivationScanFilter.Apply(worklist, options.Activation);
+            if (filtered.Count == 0 && options.Activation != Activation.Unknown)
+                Log(options, "Activation filter matched 0 scans.");
 
-            Log(options, "Searching " + worklist.Count + " spectra.");
-            ReportProgress(options, 0, worklist.Count, "Searching " + worklist.Count + " spectra.");
+            var groups = ScanAutoMerger.Group(
+                filtered,
+                options.AutoMergingEnabled,
+                options.AutoMergePrecursorToleranceDa,
+                options.AutoMergeRetentionTimeWindowMin,
+                options.Activation != Activation.Unknown);
+
+            Log(options, "Searching " + groups.Count + " scan groups from " + filtered.Count + " spectra.");
+            ReportProgress(options, 0, groups.Count, "Searching " + groups.Count + " scan groups.");
             var index = 0;
-            foreach (var parent in worklist)
+            foreach (var group in groups)
             {
                 token.ThrowIfCancellationRequested();
                 index++;
-                if (index == 1 || index % 25 == 0 || index == worklist.Count)
-                    Log(options, "Scan " + parent.ScanNumber + " (" + index + "/" + worklist.Count + ").");
-                ReportProgress(options, index, worklist.Count, "Scan " + parent.ScanNumber + " (" + index + "/" + worklist.Count + ").");
-                var scanActivation = ActivationParser.Parse(parent.Activation);
+                var label = ScanLabel(group);
+                if (index == 1 || index % 25 == 0 || index == groups.Count)
+                    Log(options, "Scan " + label + " (" + index + "/" + groups.Count + ").");
+                ReportProgress(options, index, groups.Count, "Scan " + label + " (" + index + "/" + groups.Count + ").");
 
-                List<Cluster> ions;
+                AutoScanHit row;
                 try
                 {
-                    ions = run.DetectIons(parent.ScanNumber, options.MinCharge, options.MaxCharge);
+                    row = SearchGroup(run, fasta, client, options, group, token);
                 }
-                catch
+                catch (OperationCanceledException)
                 {
-                    continue;
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    row = BaseHit(group[0], group);
+                    row.Status = AutoScanStatus.Error;
+                    row.ErrorDetail = ex.Message;
+                    Log(options, "ERR scan " + label + ": " + ex.Message);
                 }
 
-                if (ions == null || ions.Count == 0)
-                    continue;
+                hits.Add(row);
+                Emit(options, row);
+            }
 
-                var tags = SequenceTagger.Find(ions, new TagOptions
+            Log(options, "Finished with " + hits.Count + " searched scan groups.");
+            ReportProgress(options, groups.Count, groups.Count, "Finished with " + hits.Count + " searched scan groups.");
+            return hits;
+        }
+
+        static AutoScanHit SearchGroup(
+            MsRun run,
+            IList<FastaRecord> fasta,
+            BlastClient client,
+            AutoScanOptions options,
+            List<SpectrumInfo> group,
+            CancellationToken token)
+        {
+            var parent = group[0];
+            var row = BaseHit(parent, group);
+            var ions = new List<Cluster>();
+            var detectErrors = new List<string>();
+            foreach (var member in group)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var detected = run.DetectIons(member.ScanNumber, options.MinCharge, options.MaxCharge);
+                    if (detected != null)
+                        ions.AddRange(detected);
+                }
+                catch (Exception ex)
+                {
+                    detectErrors.Add("scan " + member.ScanNumber + ": " + ex.Message);
+                }
+            }
+
+            if (detectErrors.Count == group.Count)
+            {
+                row.Status = AutoScanStatus.Error;
+                row.ErrorDetail = string.Join("; ", detectErrors);
+                return row;
+            }
+
+            if (detectErrors.Count > 0)
+                row.ErrorDetail = string.Join("; ", detectErrors);
+
+            ions = ScanAutoMerger.CombineIons(ions, options.Ppm);
+            row.Ions = ions;
+            if (ions.Count == 0)
+            {
+                row.Status = AutoScanStatus.NoTags;
+                return row;
+            }
+
+            var scanActivation = ActivationParser.Parse(parent.Activation);
+            List<FindSequenceTags.SequenceTag> tags;
+            try
+            {
+                tags = SequenceTagger.Find(ions, new TagOptions
                 {
                     MatchTolerancePpm = options.Ppm,
                     ParentMass = parent.ParentMass.HasValue ? parent.ParentMass.Value : double.NaN,
@@ -234,60 +323,100 @@ namespace Science.Proteomics
                     Activation = scanActivation == Activation.Unknown ? options.Activation : scanActivation,
                     CancellationToken = token
                 });
-
-                var sequences = new List<string>();
-                if (tags != null)
-                {
-                    foreach (var tag in tags)
-                    {
-                        if (tag != null && !string.IsNullOrEmpty(tag.Sequence) && tag.Sequence.Length >= options.MinTagLength)
-                            sequences.Add(tag.Sequence);
-                    }
-                }
-
-                if (sequences.Count == 0)
-                    continue;
-
-                List<ProteinHit> proteinHits = options.UseBlast
-                    ? ProteinSearch.Blast(sequences, fasta, client, options.MinTagLength, token)
-                    : ProteinSearch.Exact(sequences, fasta, options.MinTagLength, token);
-
-                var top = ProteinSearch.TopHit(proteinHits);
-                if (top == null)
-                    continue;
-
-                run.EnsureParent(parent, options.PrecursorFromProduct);
-                var hit = new AutoScanHit
-                {
-                    Scan = parent.ScanNumber,
-                    ParentMass = parent.ParentMass,
-                    ParentZ = parent.ParentZ,
-                    RetentionTime = parent.RetentionTime,
-                    Activation = parent.Activation,
-                    Tag = top.MatchedTag,
-                    Accession = top.Accession,
-                    Description = top.Description,
-                    Sequence = top.Sequence,
-                    ExpectValue = top.ExpectValue,
-                    AlignmentLength = top.AlignmentLength,
-                    SubjectStart = top.SubjectStart,
-                    SubjectEnd = top.SubjectEnd,
-                    QueryStart = top.QueryStart,
-                    QueryEnd = top.QueryEnd,
-                    IsBlast = options.UseBlast,
-                    IsReverse = top.IsReverse,
-                    Tags = tags,
-                    Ions = ions
-                };
-                ParentMassMapper.Apply(hit, options.Ppm > 0 ? options.Ppm : 10);
-                hits.Add(hit);
-                if (options.OnHit != null)
-                    options.OnHit(hit);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                row.Status = AutoScanStatus.Error;
+                row.ErrorDetail = AppendError(row.ErrorDetail, "Tag finding failed: " + ex.Message);
+                return row;
             }
 
-            Log(options, "Finished with " + hits.Count + " protein hits.");
-            ReportProgress(options, worklist.Count, worklist.Count, "Finished with " + hits.Count + " protein hits.");
-            return hits;
+            var selected = TagSelector.Select(tags, options.MinTagLength);
+            row.Tags = selected;
+            if (selected.Count == 0)
+            {
+                row.Status = AutoScanStatus.NoTags;
+                return row;
+            }
+
+            var sequences = selected.Select(tag => tag.Sequence).ToList();
+            ProteinHit top;
+            try
+            {
+                top = ProteinSearch.MatchScan(sequences, fasta, options.UseBlast, client, options.MinTagLength, token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                row.Status = AutoScanStatus.Error;
+                row.ErrorDetail = AppendError(row.ErrorDetail, "Protein search failed: " + ex.Message);
+                return row;
+            }
+
+            if (top == null)
+            {
+                row.Status = AutoScanStatus.NoHit;
+                return row;
+            }
+
+            run.EnsureParent(parent, options.PrecursorFromProduct);
+            row.ParentMass = parent.ParentMass;
+            row.ParentZ = parent.ParentZ;
+            row.Tag = top.MatchedTag;
+            row.Accession = top.Accession;
+            row.Description = top.Description;
+            row.Sequence = top.Sequence;
+            row.ExpectValue = top.ExpectValue;
+            row.AlignmentLength = top.AlignmentLength;
+            row.SubjectStart = top.SubjectStart;
+            row.SubjectEnd = top.SubjectEnd;
+            row.QueryStart = top.QueryStart;
+            row.QueryEnd = top.QueryEnd;
+            row.IsBlast = top.IsBlast;
+            row.IsReverse = top.IsReverse;
+            row.MismatchCount = top.MismatchCount;
+            row.Status = AutoScanStatus.ForHit(top);
+            ParentMassMapper.Apply(row, options.Ppm > 0 ? options.Ppm : 10);
+            return row;
+        }
+
+        static AutoScanHit BaseHit(SpectrumInfo parent, List<SpectrumInfo> group)
+        {
+            return new AutoScanHit
+            {
+                Scan = parent.ScanNumber,
+                ScanNumbers = group == null ? parent.ScanNumber.ToString() : ScanLabel(group),
+                ParentMass = parent.ParentMass,
+                ParentZ = parent.ParentZ,
+                RetentionTime = parent.RetentionTime,
+                Activation = parent.Activation,
+                Status = AutoScanStatus.NoHit
+            };
+        }
+
+        static string ScanLabel(IEnumerable<SpectrumInfo> group)
+        {
+            return string.Join(",", group.Where(s => s != null).Select(s => s.ScanNumber));
+        }
+
+        static string AppendError(string existing, string next)
+        {
+            if (string.IsNullOrEmpty(existing))
+                return next;
+            return existing + "; " + next;
+        }
+
+        static void Emit(AutoScanOptions options, AutoScanHit hit)
+        {
+            if (options != null && options.OnHit != null)
+                options.OnHit(hit);
         }
 
         static void Log(AutoScanOptions options, string message)

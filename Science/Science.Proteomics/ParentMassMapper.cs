@@ -21,6 +21,10 @@ namespace Science.Proteomics
         public double TheoreticalMass { get; set; }
 
         public double DeltaMass { get; set; }
+
+        public double NTermDeltaMass { get; set; }
+
+        public double CTermDeltaMass { get; set; }
     }
 
     /// <summary>
@@ -68,14 +72,20 @@ namespace Science.Proteomics
 
             double ionStart;
             double ionEnd;
-            TryGetIonRange(ProteinSearch.FindMatchingTag(hit.Tags, hit.Tag), out ionStart, out ionEnd);
-            var region = Find(hit.Sequence, hit.SubjectStart, hit.SubjectEnd, hit.ParentMass.Value, ppm, ionStart, ionEnd, hit.IsReverse);
+            var hasIons = TryGetIonRange(ProteinSearch.FindMatchingTag(hit.Tags, hit.Tag), out ionStart, out ionEnd);
+            PeptideRegion region = null;
+            if (hasIons)
+                region = TagProteinFitter.Fit(hit.Sequence, hit.SubjectStart, hit.SubjectEnd, hit.ParentMass.Value, ionStart, ionEnd, hit.IsReverse, ppm);
+            if (region == null)
+                region = Find(hit.Sequence, hit.SubjectStart, hit.SubjectEnd, hit.ParentMass.Value, ppm, ionStart, ionEnd, hit.IsReverse);
             if (region == null)
                 return;
             hit.CoveredSequence = region.Sequence;
             hit.PeptideStart = region.Start;
             hit.PeptideEnd = region.End;
             hit.DeltaMass = region.DeltaMass;
+            hit.NTermDeltaMass = region.NTermDeltaMass;
+            hit.CTermDeltaMass = region.CTermDeltaMass;
         }
 
         public static bool TryGetIonRange(FindSequenceTags.SequenceTag tag, out double ionStart, out double ionEnd)
