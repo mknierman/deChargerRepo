@@ -133,6 +133,7 @@ namespace MSViewer
         private List<AminoAcidMatch> MassFlags = new List<AminoAcidMatch>();
 
         private CancellationTokenSource cTokenSource = null;
+        private bool autoScanRunning = false;
 
         /// <summary>
         /// Used to set scaling based on forward or reverse spectrum is selected
@@ -6333,6 +6334,9 @@ namespace MSViewer
 
         private void btnBrowse_Click(object sender, RoutedEventArgs e)
         {
+            if (autoScanRunning)
+                return;
+
             string contents = string.Empty;
 
             OpenFileDialog odlg = new OpenFileDialog();
@@ -13590,12 +13594,34 @@ namespace MSViewer
 
         private ObservableCollection<SearchResult> publicresults = new ObservableCollection<SearchResult>();
 
+        int ResolveAutoScanMaxThreads()
+        {
+            return AutoScanConcurrency.ClampMaxThreads(Properties.Settings.Default.AutoScanMaxThreads);
+        }
+
+        void SetAutoScanSharedStateLocked(bool locked)
+        {
+            autoScanRunning = locked;
+            var browseButton = FindName("btnBrowse") as System.Windows.Controls.Button;
+            if (browseButton != null)
+                browseButton.IsEnabled = !locked;
+            if (btnSequenceSearchSource != null)
+                btnSequenceSearchSource.IsEnabled = !locked;
+            if (chkDipeptides != null)
+                chkDipeptides.IsEnabled = !locked;
+            if (txtStart != null)
+                txtStart.IsEnabled = !locked;
+            if (txtEnd != null)
+                txtEnd.IsEnabled = !locked;
+            DechargerVM.ConfigCommand.CanExecuteAction = locked ? new Predicate<object>(_ => false) : new Predicate<object>(_ => true);
+            CommandManager.InvalidateRequerySuggested();
+        }
+
         private void btnGenerateSearchSummary_Click(object sender, RoutedEventArgs e)
         {
             if (cTokenSource != null)
             {
                 cTokenSource.Cancel();
-                btnGenerateSearchSummary.IsEnabled = false;
                 return;
             }
 
@@ -13627,6 +13653,7 @@ namespace MSViewer
             btnGenerateSearchSummary.Content = "Cancel";
             genTime = DateTime.Now;
             genTimer.Start();
+            SetAutoScanSharedStateLocked(true);
 
             //string currentfilename = path + "\\AutoScanResults" + "\\" + DechargerVM.SpectralDataFilename + "_AutoScanResults" + ".csv";
             //currentfilename = filenamegenerator(currentfilename);
@@ -13686,6 +13713,11 @@ namespace MSViewer
             var minTagLength = Properties.Settings.Default.SequenceTagLength;
             var ppm = MainPointProvider.MassTolerance;
             var activation = ActivationParser.Parse(Properties.Settings.Default.ActivationOverride);
+            var maxThreads = ResolveAutoScanMaxThreads();
+            var precursorFromProduct = Properties.Settings.Default.PrecursorFromProductEnabled;
+            var autoMergingEnabled = Properties.Settings.Default.AutoMergingEnabled;
+            var mergeMass = Properties.Settings.Default.AutoMergePrecursorToleranceDa;
+            var mergeRt = Properties.Settings.Default.AutoMergeRetentionTimeWindowMin;
 
             System.Threading.Tasks.Task.Factory.StartNew(
             () =>
@@ -13706,10 +13738,11 @@ namespace MSViewer
                             MassLookup = massLookup,
                             StartScan = start,
                             EndScan = end,
-                            PrecursorFromProduct = Properties.Settings.Default.PrecursorFromProductEnabled,
-                            AutoMergingEnabled = Properties.Settings.Default.AutoMergingEnabled,
-                            AutoMergePrecursorToleranceDa = Properties.Settings.Default.AutoMergePrecursorToleranceDa,
-                            AutoMergeRetentionTimeWindowMin = Properties.Settings.Default.AutoMergeRetentionTimeWindowMin,
+                            PrecursorFromProduct = precursorFromProduct,
+                            AutoMergingEnabled = autoMergingEnabled,
+                            AutoMergePrecursorToleranceDa = mergeMass,
+                            AutoMergeRetentionTimeWindowMin = mergeRt,
+                            MaxThreads = maxThreads,
                             CancellationToken = cToken,
                             Progress = (current, total, message) =>
                             {
@@ -13730,8 +13763,13 @@ namespace MSViewer
 
                     Dispatcher.BeginInvoke((Action)(() =>
                     {
-                        lblAutoScanNumberofScans.Content = "Auto Scan Complete";
-                        bsyforAutoScan.Value = 100;
+                        if (cToken.IsCancellationRequested)
+                            lblAutoScanNumberofScans.Content = "Auto Scan was cancelled.";
+                        else
+                        {
+                            lblAutoScanNumberofScans.Content = "Auto Scan Complete";
+                            bsyforAutoScan.Value = 100;
+                        }
                     }));
                 }
                 catch (OperationCanceledException)
@@ -13745,8 +13783,6 @@ namespace MSViewer
                         //bsyforAutoScan.Value = scanInfoList.Count;
                         lblAutoScanNumberofScans.Content = "Auto Scan was cancelled.  ";
                     }), System.Windows.Threading.DispatcherPriority.Normal, null);
-
-                    cTokenSource.Dispose();
                 }
                 catch (Exception ex)
                 {
@@ -13772,6 +13808,7 @@ namespace MSViewer
                         //bsyforAutoScan.IsIndeterminate = false;
                         btnGenerateSearchSummary.IsEnabled = true;
                         btnGenerateSearchSummary.Content = "Generate";
+                        SetAutoScanSharedStateLocked(false);
                         genTimer.Stop();
                         DechargerVM.SearchEndTime = DateTime.Now;
                         //XmlSerializer serializer = new XmlSerializer(typeof(SequenceSearchList));
@@ -14518,6 +14555,9 @@ namespace MSViewer
 
         private void btnSequenceSearchSource_Click(object sender, RoutedEventArgs e)
         {
+            if (autoScanRunning)
+                return;
+
             string Applicationname = Assembly.GetExecutingAssembly().GetName().Name;
 
             if (App.lstFasta == null || App.lstFasta.Any() == false) return;

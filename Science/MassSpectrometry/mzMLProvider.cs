@@ -435,7 +435,11 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
             //        where s.scan == scan
             //        select s).ToPointSet(k => k.mz, v => v.Intensity);
 
-            return new PointSet(spectra.Where(s => s.ScanNumber == scan).First().mzPoints, spectra.Where(s => s.ScanNumber == scan).First().intensityPoints);
+            lock (this)
+            {
+                var spectrum = spectra.Where(s => s.ScanNumber == scan).First();
+                return new PointSet(spectrum.mzPoints, spectrum.intensityPoints);
+            }
 
         }
     }
@@ -678,7 +682,11 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
 
 
-        var points = this[scanNum];
+        PointSet points;
+        lock (this)
+        {
+            points = this[scanNum];
+        }
         if (points != null && points.Count > 20000)
             points = LocalMaxima(points);
         var cd = new ChargeDetector(points);
