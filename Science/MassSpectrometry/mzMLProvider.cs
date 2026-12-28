@@ -693,7 +693,7 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
         var result = cd.DetectChargeStates(this.MassTolerance, minCharge, maxCharge, massRangeMin, massRangeMax);
 
         Debug.Print("-----------------------");
-        Debug.Print("Detect Ions Called for Scan: " + scanNum + ", z=" + minCharge + " - " + maxCharge + ", peak count: " + this[scanNum].Count);
+        Debug.Print("Detect Ions Called for Scan: " + scanNum + ", z=" + minCharge + " - " + maxCharge + ", peak count: " + (points == null ? 0 : points.Count));
         Debug.Print("\tFound " + result.Count + " Clusters");
         if (result.Any()) Debug.Print("\tScore Range: " + result.Min(c => c.Score) + " - " + result.Max(c => c.Score));
         Debug.Print("-----------------------");
