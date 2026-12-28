@@ -227,6 +227,7 @@
     <Compile Include="Classes\Sequences.cs" />
     <Compile Include="Classes\SequenceSearchList.cs" />
     <Compile Include="Classes\Settings.cs" />
+    <Compile Include="Classes\SsrWorkspaceFormat.cs" />
     <Compile Include="Classes\SharedConfiguration.cs" />
     <Compile Include="Classes\Species.cs" />
     <Compile Include="Classes\ThrowHelper.cs" />
