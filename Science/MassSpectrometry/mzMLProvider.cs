@@ -133,11 +133,8 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
             var localScan = new mzMLScan();
 
             string spectrum_id = spectrum_navigator.GetAttribute("id", string.Empty);
-            if (string.IsNullOrWhiteSpace(spectrum_id) == false && spectrum_id.Contains("scan="))
-                localScan.ScanNumber = int.Parse(spectrum_id.Split(' ').Where(s => s.Contains("scan=")).First().Split('=')[1]);
-
             int spectrum_index = int.Parse(spectrum_navigator.GetAttribute("index", string.Empty));
-            int spectrum_number = spectrum_index + 1;
+            localScan.ScanNumber = MassSpectrometry.MzmlNativeId.ResolveScanNumber(spectrum_id, spectrum_index);
 
             string spectrum_title = null;
             int ms_level = -1;
@@ -286,11 +283,19 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
                         }
                     }
 
-                    XPathNavigator navigator2 = spectrum_child_navigator.SelectSingleNode("mzML:precursor/mzML:activation/mzML:cvParam", xnm);
-                    if (navigator2 != null)
+                    foreach (XPathNavigator navigator2 in precursor_node.Select("mzML:activation/mzML:cvParam", xnm))
                     {
-                        fragmentation_method = navigator2.GetAttribute("name", string.Empty);
-                        localScan.ScanMode = navigator2.GetAttribute("name", string.Empty);
+                        var name = navigator2.GetAttribute("name", string.Empty);
+                        if (string.IsNullOrWhiteSpace(name)
+                            || name.IndexOf("collision energy", StringComparison.OrdinalIgnoreCase) >= 0)
+                            continue;
+
+                        fragmentation_method = name;
+                        var parsed = MassSpectrometry.ActivationParser.Parse(name);
+                        if (parsed == MassSpectrometry.Activation.Ecd || parsed == MassSpectrometry.Activation.Etd || string.IsNullOrEmpty(localScan.ScanMode))
+                            localScan.ScanMode = name;
+                        if (parsed == MassSpectrometry.Activation.Ecd || parsed == MassSpectrometry.Activation.Etd)
+                            break;
                     }
                 }
                 else if (spectrum_child_navigator.Name.Equals("binaryDataArrayList", StringComparison.OrdinalIgnoreCase))
@@ -499,15 +504,10 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
 
     public double? ParentMZ(int scan)
     {
-        if (spectra.Where(s => s.ScanNumber == scan).Any())
-        {
-            //TODO: Warning, this will only get the MZ for the first precursor ion.  THis will not properly support situations where multiple ions were selected for MS2!! 
-            return spectra.Where(s => s.ScanNumber == scan).First().PrecursorDetails.First().MZ;
-        }
-        else
-        {
+        var spec = spectra.FirstOrDefault(s => s.ScanNumber == scan);
+        if (spec == null || spec.PrecursorDetails == null || spec.PrecursorDetails.Count == 0)
             return null;
-        }
+        return spec.PrecursorDetails[0].MZ;
     }
 
     //public List<SpecPointCollection> ThermoRange(int startvalue, int endvalue, string startFilter = "")
@@ -571,7 +571,7 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
 
             foreach (var sc in spectra)
             {
-                if (sc.ScanNumber < startScan || sc.ScanNumber > endScan) continue;
+                if (sc.ScanNumber < startScan || (endScan > 0 && sc.ScanNumber > endScan)) continue;
 
                 if (cToken != default(CancellationToken) && cToken.IsCancellationRequested) return mspec;
 
@@ -678,7 +678,10 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
 
 
-        var cd = new ChargeDetector(this[scanNum]);
+        var points = this[scanNum];
+        if (points != null && points.Count > 20000)
+            points = LocalMaxima(points);
+        var cd = new ChargeDetector(points);
         var result = cd.DetectChargeStates(this.MassTolerance, minCharge, maxCharge, massRangeMin, massRangeMax);
 
         Debug.Print("-----------------------");
@@ -689,6 +692,22 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
 
         return result;
         //return cd.ParallelDetectChargeStates(minCharge, maxCharge);
+    }
+
+    static PointSet LocalMaxima(PointSet source)
+    {
+        var mz = new List<double>();
+        var intensity = new List<float>();
+        for (int i = 1; i < source.Count - 1; i++)
+        {
+            float y = source.Values[i];
+            if (y > source.Values[i - 1] && y >= source.Values[i + 1] && y > 0)
+            {
+                mz.Add(source.Keys[i]);
+                intensity.Add(y);
+            }
+        }
+        return new PointSet(mz, intensity);
     }
 
     #endregion
@@ -726,6 +745,11 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
         if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
         sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber);
+        if (sInfo.ParentIon != null)
+        {
+            sInfo.ParentZ = sInfo.ParentIon.Z;
+            sInfo.ParentMass = sInfo.ParentIon.MonoMass;
+        }
 
         //throw new NotImplementedException();
     }
@@ -798,13 +822,14 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
             pIons = new ChargeDetector(p1).DetectChargeStates(MassTolerance);
             parentIons.AddRange(pIons);
 
-            ionCandidatesDetected = SignalProcessor.ConsolidateIons(parentIons);
-            
+            ionCandidatesDetected = SignalProcessor.ConsolidateIons(parentIons) ?? new List<Cluster>();
+            if (pIons == null)
+                pIons = new List<Cluster>();
 
             if (!ionCandidatesDetected.Any() && !pIons.Any()) return null;
 
             // Added a bias toward ions with more core peaks, and added selection bias for clusters that include the parent M/Z
-            var candidates = ionCandidatesDetected.Where(p => p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
+            var candidates = ionCandidatesDetected.Where(p => p.Peaks != null && p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
             if (candidates.Any()) return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
 
             // If we didn't find any ions in the merge of the 3 scans, let's just look at the original parent MS scan before we give up.  
@@ -839,10 +864,21 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
             if (!spectra.Any() || this.ParentMZ(scanNumber).HasValue == false) return null;
 
             var scan = spectra.Where(s => s.ScanNumber == scanNumber).FirstOrDefault();
+            if (scan == null)
+                return null;
+
+            Cluster parentIon = null;
+            try
+            {
+                parentIon = DetectParentIon(scanNumber);
+            }
+            catch
+            {
+            }
 
             return new SpectrumInfo
             {
-                ParentIon = DetectParentIon(scanNumber),
+                ParentIon = parentIon,
                 Intensity = scan.IonCurrent,
                 RelativeIntensity = scan.IonCurrent,
                 RetentionTime = scan.RT,
