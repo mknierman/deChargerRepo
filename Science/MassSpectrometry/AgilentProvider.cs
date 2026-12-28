@@ -559,6 +559,7 @@ public class AgilentProvider : IMSProvider, IDisposable
             return spectra[scan].MSLevel == MSLevel.MSMS ? spectra[scan].MZOfInterest : (double?)null;
 
 
+
             IBDASpecData spec = dataAccess.GetSpectrum(spectra[scan].RetentionTime, MSScanType.ProductIon, IonPolarity.Mixed, IonizationMode.Unspecified, null);
 
             int precursorCount = 0;
@@ -604,6 +605,11 @@ public class AgilentProvider : IMSProvider, IDisposable
         }
 
         //throw new NotImplementedException();
+    }
+
+    public int? ParentCharge(int scan)
+    {
+        return null;
     }
 
     //public List<SpecPointCollection> ThermoRange(int startvalue, int endvalue, string startFilter = "")

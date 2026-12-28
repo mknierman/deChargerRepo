@@ -11,7 +11,8 @@ namespace Science.Proteomics
 {
     /// <summary>
     /// Fits a protein-aligned tag without moving the tag off the observed
-    /// fragment masses. Unmatched precursor or end mass is recorded as an
+    /// fragment masses. N- and C-terminal extension is chosen so the peptide
+    /// neutral mass matches the precursor, with leftover mass recorded as
     /// N-terminal and/or C-terminal delta.
     /// </summary>
     public static class TagProteinFitter
@@ -32,7 +33,8 @@ namespace Science.Proteomics
                 return null;
 
             double[] prefix;
-            if (!TryPrefix(protein, out prefix))
+            int[] unknown;
+            if (!TryPrefix(protein, out prefix, out unknown))
                 return null;
 
             if (ppm <= 0)
@@ -53,61 +55,88 @@ namespace Science.Proteomics
 
             var tagLeft = tagStart - 1;
             var tagRight = tagEnd - 1;
-            double nFlank;
-            var left = Extend(prefix, tagLeft, -1, nTarget, ppm, out nFlank);
-            double cFlank;
-            var right = Extend(prefix, tagRight, 1, cTarget, ppm, out cFlank);
+            Candidate best = null;
 
-            var theoretical = prefix[right + 1] - prefix[left] + ParentMassMapper.Water;
+            for (var left = 0; left <= tagLeft; left++)
+            {
+                if (unknown[tagLeft] - unknown[left] > 0)
+                    continue;
+                var nFlank = prefix[tagLeft] - prefix[left];
+                for (var right = tagRight; right < protein.Length; right++)
+                {
+                    if (unknown[right + 1] - unknown[tagRight + 1] > 0)
+                        break;
+                    var cFlank = prefix[right + 1] - prefix[tagRight + 1];
+                    var candidate = Score(protein, prefix, left, right, parentMass, nTarget, cTarget, nFlank, cFlank, ppm);
+                    if (best == null || candidate.BetterThan(best))
+                        best = candidate;
+                }
+            }
+
+            if (best == null)
+                return null;
+
+            var theoretical = prefix[best.Right + 1] - prefix[best.Left] + ParentMassMapper.Water;
             return new PeptideRegion
             {
-                Start = left + 1,
-                End = right + 1,
-                Sequence = protein.Substring(left, right - left + 1),
+                Start = best.Left + 1,
+                End = best.Right + 1,
+                Sequence = protein.Substring(best.Left, best.Right - best.Left + 1),
                 TheoreticalMass = theoretical,
                 DeltaMass = parentMass > 0 ? parentMass - theoretical : 0,
-                NTermDeltaMass = nTarget - nFlank,
-                CTermDeltaMass = cTarget - cFlank
+                NTermDeltaMass = nTarget - best.NFlank,
+                CTermDeltaMass = cTarget - best.CFlank
             };
         }
 
-        static int Extend(double[] prefix, int tagEdge, int direction, double target, double ppm, out double flankMass)
+        static Candidate Score(
+            string protein,
+            double[] prefix,
+            int left,
+            int right,
+            double parentMass,
+            double nTarget,
+            double cTarget,
+            double nFlank,
+            double cFlank,
+            double ppm)
         {
-            flankMass = 0;
-            if (target < 0)
-                target = 0;
-
-            var n = prefix.Length - 1;
-            var best = tagEdge;
-            var limit = target + Tolerance(target, ppm);
-            if (direction < 0)
+            var theoretical = prefix[right + 1] - prefix[left] + ParentMassMapper.Water;
+            var nDelta = Math.Abs(nTarget - nFlank);
+            var cDelta = Math.Abs(cTarget - cFlank);
+            var massDelta = parentMass > 0 ? Math.Abs(parentMass - theoretical) : 0;
+            var nOk = nDelta <= Tolerance(nTarget, ppm);
+            var cOk = cDelta <= Tolerance(cTarget, ppm);
+            var pOk = parentMass <= 0 || massDelta <= Tolerance(parentMass, ppm);
+            var unexplained = (nOk ? 0 : 1) + (cOk ? 0 : 1) + (pOk ? 0 : 1);
+            return new Candidate
             {
-                for (var i = tagEdge - 1; i >= 0; i--)
-                {
-                    var sum = prefix[tagEdge] - prefix[i];
-                    if (sum > limit)
-                        break;
-                    best = i;
-                    flankMass = sum;
-                }
-            }
-            else
-            {
-                for (var i = tagEdge + 1; i < n; i++)
-                {
-                    var sum = prefix[i + 1] - prefix[tagEdge + 1];
-                    if (sum > limit)
-                        break;
-                    best = i;
-                    flankMass = sum;
-                }
-            }
+                Left = left,
+                Right = right,
+                NFlank = nFlank,
+                CFlank = cFlank,
+                Exact = nOk && cOk && pOk,
+                Unexplained = unexplained,
+                AbsDelta = massDelta + nDelta + cDelta,
+                TrypticRank = TrypticRank(protein, left + 1, right + 1)
+            };
+        }
 
-            if (direction < 0)
-                flankMass = prefix[tagEdge] - prefix[best];
-            else
-                flankMass = prefix[best + 1] - prefix[tagEdge + 1];
-            return best;
+        static int TrypticRank(string protein, int start, int end)
+        {
+            var nTryptic = start <= 1 || IsCleavage(protein[start - 2]);
+            var cTryptic = end >= protein.Length || IsCleavage(protein[end - 1]);
+            if (nTryptic && cTryptic)
+                return 0;
+            if (nTryptic || cTryptic)
+                return 1;
+            return 2;
+        }
+
+        static bool IsCleavage(char residue)
+        {
+            var aa = char.ToUpperInvariant(residue);
+            return aa == 'K' || aa == 'R';
         }
 
         static double Tolerance(double mass, double ppm)
@@ -116,7 +145,7 @@ namespace Science.Proteomics
             return Math.Max(fromPpm, 0.02);
         }
 
-        static bool TryPrefix(string protein, out double[] prefix)
+        static bool TryPrefix(string protein, out double[] prefix, out int[] unknown)
         {
             var masses = new System.Collections.Generic.Dictionary<char, double>();
             foreach (var residue in ResidueMassTable.DefaultResidues)
@@ -127,14 +156,24 @@ namespace Science.Proteomics
             }
 
             prefix = new double[protein.Length + 1];
+            unknown = new int[protein.Length + 1];
+            var anyKnown = false;
             for (var i = 0; i < protein.Length; i++)
             {
                 double residue;
-                if (!TryResidueMass(masses, protein[i], out residue))
-                    return false;
-                prefix[i + 1] = prefix[i] + residue;
+                if (TryResidueMass(masses, protein[i], out residue))
+                {
+                    prefix[i + 1] = prefix[i] + residue;
+                    unknown[i + 1] = unknown[i];
+                    anyKnown = true;
+                }
+                else
+                {
+                    prefix[i + 1] = prefix[i];
+                    unknown[i + 1] = unknown[i] + 1;
+                }
             }
-            return true;
+            return anyKnown;
         }
 
         static bool TryResidueMass(System.Collections.Generic.Dictionary<char, double> masses, char aminoAcid, out double mass)
@@ -147,6 +186,33 @@ namespace Science.Proteomics
             if (upper == 'I' || upper == 'J')
                 upper = 'L';
             return masses.TryGetValue(upper, out mass);
+        }
+
+        sealed class Candidate
+        {
+            public int Left;
+            public int Right;
+            public double NFlank;
+            public double CFlank;
+            public bool Exact;
+            public int Unexplained;
+            public double AbsDelta;
+            public int TrypticRank;
+
+            public bool BetterThan(Candidate other)
+            {
+                if (Exact != other.Exact)
+                    return Exact;
+                if (Unexplained != other.Unexplained)
+                    return Unexplained < other.Unexplained;
+                if (Math.Abs(AbsDelta - other.AbsDelta) > 1e-6)
+                    return AbsDelta < other.AbsDelta;
+                if (TrypticRank != other.TrypticRank)
+                    return TrypticRank < other.TrypticRank;
+                var length = Right - Left;
+                var otherLength = other.Right - other.Left;
+                return length < otherLength;
+            }
         }
     }
 }

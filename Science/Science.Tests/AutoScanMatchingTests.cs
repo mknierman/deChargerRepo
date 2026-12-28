@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -178,6 +179,76 @@ namespace Science.Tests
             Assert.That(best, Is.SameAs(adjacent));
             Assert.That(adjacent.MismatchRunCount, Is.EqualTo(1));
             Assert.That(scattered.MismatchRunCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void ExactParentFitExtendsKnownPeptideAroundTag()
+        {
+            const string protein = "XXPEPTIDEKXX";
+            var tagStartMass = ResidueSum("PE");
+            var tagEndMass = ResidueSum("PEPTIDE");
+            var precursor = PeptideMass("PEPTIDEK");
+
+            var region = TagProteinFitter.Fit(protein, 5, 9, precursor, tagStartMass, tagEndMass, false, 10);
+
+            Assert.That(region, Is.Not.Null);
+            Assert.That(region.Sequence, Is.EqualTo("PEPTIDEK"));
+            Assert.That(region.Start, Is.EqualTo(3));
+            Assert.That(region.End, Is.EqualTo(10));
+            Assert.That(region.DeltaMass, Is.EqualTo(0).Within(0.05));
+            Assert.That(region.NTermDeltaMass, Is.EqualTo(0).Within(0.05));
+            Assert.That(region.CTermDeltaMass, Is.EqualTo(0).Within(0.05));
+        }
+
+        [Test]
+        public void ParentFitRecordsNAndCTerminalDeltaWhenEndsDoNotMatchResidues()
+        {
+            const string protein = "PEPTIDEK";
+            var observedN = ResidueSum("AA");
+            var observedC = ResidueSum("AAPEPTIDEK");
+            var precursor = observedC + ParentMassMapper.Water + 15.0;
+
+            var region = TagProteinFitter.Fit(protein, 1, 8, precursor, observedN, observedC, false, 10);
+
+            Assert.That(region, Is.Not.Null);
+            Assert.That(region.Sequence, Is.EqualTo("PEPTIDEK"));
+            Assert.That(region.NTermDeltaMass, Is.EqualTo(observedN).Within(0.05));
+            Assert.That(region.CTermDeltaMass, Is.GreaterThan(1));
+            Assert.That(Math.Abs(region.DeltaMass), Is.GreaterThan(1));
+        }
+
+        [Test]
+        public void ForwardAndReverseTagsFitTheSamePeptideFromOppositeIonEnds()
+        {
+            const string protein = "XXPEPTIDEKXX";
+            var precursor = PeptideMass("PEPTIDEK");
+            var forward = TagProteinFitter.Fit(
+                protein,
+                5,
+                9,
+                precursor,
+                ResidueSum("PE"),
+                ResidueSum("PEPTIDE"),
+                false,
+                10);
+            var reverse = TagProteinFitter.Fit(
+                protein,
+                5,
+                9,
+                precursor,
+                ResidueSum("K"),
+                ResidueSum("PTIDEK"),
+                true,
+                10);
+
+            Assert.That(forward, Is.Not.Null);
+            Assert.That(reverse, Is.Not.Null);
+            Assert.That(forward.Sequence, Is.EqualTo("PEPTIDEK"));
+            Assert.That(reverse.Sequence, Is.EqualTo("PEPTIDEK"));
+            Assert.That(forward.Start, Is.EqualTo(3));
+            Assert.That(reverse.Start, Is.EqualTo(3));
+            Assert.That(forward.End, Is.EqualTo(10));
+            Assert.That(reverse.End, Is.EqualTo(10));
         }
 
         [Test]

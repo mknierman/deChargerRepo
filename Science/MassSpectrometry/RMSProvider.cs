@@ -389,7 +389,7 @@ public partial class RMSProvider : IMSProvider
 
         if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
-        sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber);
+        sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber, useProductScan);
         if (sInfo.ParentIon != null)
         {
             sInfo.ParentZ = sInfo.ParentIon.Z;
@@ -445,7 +445,7 @@ public partial class RMSProvider : IMSProvider
     /// </summary>
     /// <param name="scanNumber"></param>
     /// <returns></returns>
-    public Cluster DetectParentIon(int scanNumberOfMs2)
+    public Cluster DetectParentIon(int scanNumberOfMs2, bool useProductScan = false)
     {
 
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
@@ -455,6 +455,13 @@ public partial class RMSProvider : IMSProvider
         Debug.Print("Detecting Parent of " + scanNumberOfMs2);
 
         if (this.ScanType(scanNumberOfMs2) != "MS2") return null;
+
+        if (useProductScan)
+        {
+            var productParent = DetectParentFromProductScan(scanNumberOfMs2);
+            if (productParent != null)
+                return productParent;
+        }
 
         //if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
@@ -593,6 +600,27 @@ public partial class RMSProvider : IMSProvider
             }
         }
 
+        return null;
+    }
+
+    Cluster DetectParentFromProductScan(int scanNumberOfMs2)
+    {
+        var parentmz = this.ParentMZ(scanNumberOfMs2);
+        try
+        {
+            double targetMZ = parentmz.HasValue ? parentmz.Value : 0;
+            if (targetMZ <= 0)
+                return null;
+            var range = this[scanNumberOfMs2].Range(targetMZ - 3d, targetMZ + 3d).ToPointSet(k => k.Key, v => v.Value);
+            var ions = new ChargeDetector(range).DetectChargeStates(MassTolerance) ?? new List<Cluster>();
+            var candidates = ions.Where(p => p.Peaks != null && p.Peaks.Where(x => x.IsCorePeak && Math.Abs(targetMZ - x.MZ) < 0.05).Any());
+            if (candidates.Any())
+                return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
+        }
+        catch (Exception ex)
+        {
+            Debug.Print("Product-scan parent detection failed for scan " + scanNumberOfMs2 + ": " + ex.Message);
+        }
         return null;
     }
 
