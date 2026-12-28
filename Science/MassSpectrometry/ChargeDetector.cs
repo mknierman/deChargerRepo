@@ -404,7 +404,14 @@ public class ChargeDetector
             //    window.Add(mzList.Keys[i], mzList[mzList.Keys[i]]);
 
             currentCluster.Peaks = new ListOfClusterPeak(distribution.Values);
-            currentCluster.SetMonoAndCorePeaks();
+            try
+            {
+                currentCluster.SetMonoAndCorePeaks();
+            }
+            catch
+            {
+                continue;
+            }
 
             // Find the Core peak group that contains the initial peak (aPeak)
 

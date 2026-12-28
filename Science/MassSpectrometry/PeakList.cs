@@ -1184,7 +1184,8 @@ namespace SignalProcessing
             }
 
             
-            AveragineCache = AveragineCache ?? LoadAveragineCache();
+            if (AveragineCache == null)
+                AveragineCache = LoadAveragineCache() ?? new ConcurrentDictionary<int, double[]>();
 
             double[] isoPattern;
 
@@ -1255,12 +1256,8 @@ namespace SignalProcessing
             // Find the Monoisotopic peak
 
             // Use Top 10 peaks in the iso pattern
-            //MDK debug
-            if (this.IsoPattern.Count() <1 )
-            {
-                var x = 1;
-
-            }
+            if (this.IsoPattern == null || this.IsoPattern.Length == 0)
+                return this.MonoMZ;
 
             int isoStart = Math.Max(0, this.IsoPattern.MaxIndex() - 5);
             int isoEnd = Math.Min(this.IsoPattern.Length - 1, this.IsoPattern.MaxIndex() + 5);

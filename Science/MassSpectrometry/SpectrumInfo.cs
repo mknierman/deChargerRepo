@@ -155,7 +155,7 @@ public class SpectrumInfo : INotifyPropertyChanged
         }
         set
         {
-            _parentmass = value.Value;
+            _parentmass = value.GetValueOrDefault();
         }
     }
 
@@ -179,7 +179,7 @@ public class SpectrumInfo : INotifyPropertyChanged
         }
         set
         {
-            _parentz = value.Value;
+            _parentz = value.GetValueOrDefault();
         }
     }
 
