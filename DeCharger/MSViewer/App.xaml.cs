@@ -23,7 +23,9 @@ using System.Configuration;
 using System.Data;
 using System.Linq;
 using System.Reflection;
+using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using MSViewer.Controls;
 using MSViewer.Classes;
@@ -59,6 +61,7 @@ namespace MSViewer
             //NBug.Settings.HandleProcessCorruptedStateExceptions = true;
             //AppDomain.CurrentDomain.UnhandledException += NBug.Handler.UnhandledException;
             Application.Current.DispatcherUnhandledException += Dispatcher_UnhandledException;
+            AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
         }
 
         public static string Laststacktrace
@@ -314,38 +317,228 @@ namespace MSViewer
 
         void Dispatcher_UnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
-            Window er = new Window();
-            er.Height = 350;
-            er.Width = 550;
-            er.ResizeMode = ResizeMode.NoResize;
-            er.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            er.Title = "Fatal Error: Please help us improve DeCharger";
-            er.Activate();
-            //er.Owner = MainWindow;
+            try
+            {
+                ShowFatalErrorDialog(e != null ? e.Exception : null, "UI thread");
+            }
+            catch (Exception dialogEx)
+            {
+                try
+                {
+                    MessageBox.Show(
+                        FormatFatalError(e != null ? e.Exception : null) + Environment.NewLine + Environment.NewLine +
+                        "The error dialog failed: " + dialogEx.GetType().FullName + ": " + dialogEx.Message,
+                        "Fatal Error: Please help us improve DeCharger",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                }
+                catch
+                {
+                }
+            }
 
-            //TODO: log this error...
-
-            //er.Content = new ErrorReport("Error Message :" + e.Exception.Message.ToString(), App.Laststacktrace);
-            er.Show();
-            e.Handled = true;
+            if (e != null)
+                e.Handled = true;
         }
 
         void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
-            Dispatcher.Invoke(new Action(() =>
+            Exception ex = e != null ? e.ExceptionObject as Exception : null;
+            Action show = () =>
             {
-                Exception ex = e.ExceptionObject as Exception;
-
                 try
                 {
-                    if (App.Log != null) App.Log.WriteEntry("Fatal DeCharger Exception: " + ex.Message + "\n\n" + ex.StackTrace + "\n-----------------\n" + (ex.InnerException != null ? (ex.InnerException.Message + "\n\n" + ex.InnerException.StackTrace) : ""), EventLogEntryType.Error);
+                    ShowFatalErrorDialog(ex, "background thread");
                 }
-                catch { }
-                
+                catch
+                {
+                    try
+                    {
+                        MessageBox.Show(FormatFatalError(ex), "Uncaught Thread Exception",
+                                        MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                    catch
+                    {
+                    }
+                }
+            };
 
-                MessageBox.Show(ex.Message, "Uncaught Thread Exception",
-                                MessageBoxButton.OK, MessageBoxImage.Error);
-            }));
+            try
+            {
+                if (Dispatcher != null && !Dispatcher.CheckAccess())
+                    Dispatcher.Invoke(show);
+                else
+                    show();
+            }
+            catch
+            {
+                try { show(); } catch { }
+            }
+        }
+
+        internal static string FatalErrorLogPath
+        {
+            get
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeCharger");
+                return Path.Combine(dir, "fatal-errors.log");
+            }
+        }
+
+        internal static string FormatFatalError(Exception ex)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Time: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            try
+            {
+                var asm = Assembly.GetEntryAssembly();
+                if (asm != null)
+                    sb.AppendLine("Assembly: " + asm.FullName);
+            }
+            catch
+            {
+            }
+
+            if (!string.IsNullOrWhiteSpace(FileName))
+                sb.AppendLine("File: " + FileName);
+            if (!string.IsNullOrWhiteSpace(ScanNumber))
+                sb.AppendLine("Scan: " + ScanNumber);
+
+            if (ex == null)
+            {
+                sb.AppendLine("Type: (unknown)");
+                sb.AppendLine("Message: The application reported a fatal error with no exception object.");
+                sb.AppendLine("Stack trace:");
+                sb.AppendLine(string.IsNullOrWhiteSpace(Laststacktrace) ? "(no stack trace)" : Laststacktrace);
+                return sb.ToString();
+            }
+
+            int depth = 0;
+            for (Exception current = ex; current != null; current = current.InnerException)
+            {
+                if (depth > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("--- Inner exception ---");
+                }
+
+                sb.AppendLine("Type: " + (current.GetType().FullName ?? current.GetType().Name));
+                sb.AppendLine("Message: " + (string.IsNullOrWhiteSpace(current.Message) ? "(no message)" : current.Message));
+                sb.AppendLine("Stack trace:");
+                if (!string.IsNullOrWhiteSpace(current.StackTrace))
+                    sb.AppendLine(current.StackTrace);
+                else if (depth == 0 && !string.IsNullOrWhiteSpace(Laststacktrace))
+                    sb.AppendLine(Laststacktrace);
+                else
+                    sb.AppendLine("(no stack trace)");
+
+                depth++;
+                if (depth >= 8)
+                    break;
+            }
+
+            if (sb.Length == 0)
+                sb.AppendLine("Unknown fatal error.");
+
+            return sb.ToString();
+        }
+
+        static string WriteFatalErrorLog(string details)
+        {
+            var path = FatalErrorLogPath;
+            try
+            {
+                var dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+
+                File.AppendAllText(path, details + Environment.NewLine + "==========" + Environment.NewLine);
+            }
+            catch (Exception logEx)
+            {
+                try
+                {
+                    var fallback = Path.Combine(Path.GetTempPath(), "DeCharger-fatal-errors.log");
+                    File.AppendAllText(fallback, details + Environment.NewLine + "Log write failed: " + logEx.Message + Environment.NewLine + "==========" + Environment.NewLine);
+                    return fallback;
+                }
+                catch
+                {
+                    return path + " (write failed: " + logEx.Message + ")";
+                }
+            }
+
+            try
+            {
+                if (Log != null)
+                    Log.WriteEntry("Fatal DeCharger Exception:" + Environment.NewLine + details, EventLogEntryType.Error);
+            }
+            catch
+            {
+            }
+
+            return path;
+        }
+
+        static void ShowFatalErrorDialog(Exception ex, string source)
+        {
+            var details = "Source: " + (source ?? "unknown") + Environment.NewLine + FormatFatalError(ex);
+            Laststacktrace = ex != null ? ex.StackTrace : Laststacktrace;
+            var logPath = WriteFatalErrorLog(details);
+
+            var body = details;
+            if (string.IsNullOrWhiteSpace(body))
+                body = "A fatal error occurred, but no details were available.";
+
+            body += Environment.NewLine + "Logged to: " + logPath;
+
+            var window = new Window();
+            window.Title = "Fatal Error: Please help us improve DeCharger";
+            window.Width = 720;
+            window.Height = 480;
+            window.MinWidth = 480;
+            window.MinHeight = 280;
+            window.ResizeMode = ResizeMode.CanResize;
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            window.ShowInTaskbar = true;
+
+            var root = new DockPanel { Margin = new Thickness(10) };
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            DockPanel.SetDock(buttons, Dock.Bottom);
+
+            var copy = new Button { Content = "Copy details", Width = 110, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(8, 2, 8, 2) };
+            copy.Click += (s, args) =>
+            {
+                try { Clipboard.SetText(body); } catch { }
+            };
+
+            var close = new Button { Content = "Close", Width = 80, Padding = new Thickness(8, 2, 8, 2), IsDefault = true, IsCancel = true };
+            close.Click += (s, args) => window.Close();
+
+            buttons.Children.Add(copy);
+            buttons.Children.Add(close);
+
+            var text = new TextBox
+            {
+                Text = body,
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                AcceptsReturn = true
+            };
+
+            root.Children.Add(buttons);
+            root.Children.Add(text);
+            window.Content = root;
+            window.Show();
         }
 
         public static bool IsBeta

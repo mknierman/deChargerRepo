@@ -182,6 +182,7 @@
     <Compile Include="MzmlNativeId.cs" />
     <Compile Include="NewBlankclass.cs" />
     <Compile Include="PeakList.cs" />
+    <Compile Include="AxisRange.cs" />
     <Compile Include="PointSet.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="RawProvider64.cs" />
