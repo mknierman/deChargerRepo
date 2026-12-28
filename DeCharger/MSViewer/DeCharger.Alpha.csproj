@@ -265,7 +265,6 @@
     <Compile Include="DeChargerViewModel.cs" />
     <Compile Include="DeltaMassforSequenceTagMatching.cs" />
     <Compile Include="Extensions.cs" />
-    <Compile Include="FindSequenceTags.cs" />
     <Compile Include="MatchStartEnds.cs" />
     <Compile Include="ObjectDumper.cs" />
     <Compile Include="ObservableDictionary.cs" />

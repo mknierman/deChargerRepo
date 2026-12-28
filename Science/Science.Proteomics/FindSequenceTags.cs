@@ -1,14 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using SignalProcessing;
 using System.ComponentModel;
-using System.Windows.Threading;
-using System.Windows;
-using System.Text.RegularExpressions;
 using System.Diagnostics;
-namespace MSViewer
+
+namespace Science.Proteomics
 {
     public static class FindSequenceTags
     {
@@ -24,7 +21,7 @@ namespace MSViewer
         /// <param name="data"></param>
         /// <returns></returns>
 
-        public static List<Sequences> FindnewSequencetags(List<InitialAA> values, double maxmassaa, double? parentmass = 0)
+        public static List<SequenceTag> FindnewSequencetags(List<InitialAA> values, double maxmassaa, double? parentmass = 0)
         {
             return null;
         }
@@ -59,9 +56,7 @@ namespace MSViewer
             }
             catch (Exception ex)
             {
-                App.Laststacktrace = ex.StackTrace;
-                Action throwException = () => { throw ex; };
-                Dispatcher.CurrentDispatcher.BeginInvoke(throwException);
+                Trace.WriteLine(ex);
                 return new List<SequenceTag>();
             }
         }
@@ -133,9 +128,7 @@ namespace MSViewer
             }
             catch (Exception ex)
             {
-                App.Laststacktrace = ex.StackTrace;
-                Action throwException = () => { throw ex; };
-                Dispatcher.CurrentDispatcher.BeginInvoke(throwException);
+                Trace.WriteLine(ex);
                 return new List<SequenceTag>();
             }
         }
