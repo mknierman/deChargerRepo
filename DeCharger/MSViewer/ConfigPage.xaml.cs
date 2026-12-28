@@ -137,6 +137,8 @@ namespace MSViewer
             AllSpecies = App.DistinctSpecies.GroupBy(a => a.Genus).Select(a => a.First()).OrderBy(a => a.IsSelected == false).ToList();
 
             lstSpecies.ItemsSource = AllSpecies;
+            if (chkSearchAllSpecies.IsChecked.HasValue)
+                lstSpecies.IsEnabled = !chkSearchAllSpecies.IsChecked.Value;
         }
 
         private void Default_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -284,6 +286,9 @@ namespace MSViewer
 
         private void chkSearchAllSpecies_CheckChange(object sender, RoutedEventArgs e)
         {
+            // Binding can raise Checked/Unchecked while XAML is still loading, before lstSpecies exists.
+            if (lstSpecies == null || chkSearchAllSpecies == null || !chkSearchAllSpecies.IsChecked.HasValue)
+                return;
             lstSpecies.IsEnabled = !chkSearchAllSpecies.IsChecked.Value;
             if (!chkSearchAllSpecies.IsChecked.Value)
             {
