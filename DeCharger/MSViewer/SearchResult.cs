@@ -111,8 +111,16 @@ namespace MSViewer
                 AutoScanError = hit.ErrorDetail ?? string.Empty,
                 DontShowall = true,
                 TagFound = tag.Length > 0,
-                IsReverseMatch = hit.IsReverse
+                IsReverseMatch = hit.IsReverse,
+                MatchTolerancePpm = hit.MatchTolerancePpm > 0 ? hit.MatchTolerancePpm : 10,
+                FittedPeptideStart = hit.PeptideStart,
+                FittedPeptideEnd = hit.PeptideEnd,
+                ParentFitFailed = hit.ParentFitFailed
             };
+            if (hit.ParentFitFailed && string.IsNullOrEmpty(result.AutoScanError))
+                result.AutoScanError = "Parent mass fit failed.";
+            else if (hit.ParentFitFailed && result.AutoScanError.IndexOf("Parent mass fit failed.", StringComparison.Ordinal) < 0)
+                result.AutoScanError = result.AutoScanError + "; Parent mass fit failed.";
             if (hit.Tags != null && hit.Tags.Count > 0)
                 result.AllsqsTags.AddRange(hit.Tags);
             else
@@ -533,6 +541,14 @@ namespace MSViewer
         public string AutoScanStatus { get; set; }
 
         public string AutoScanError { get; set; }
+
+        public double MatchTolerancePpm { get; set; }
+
+        public int FittedPeptideStart { get; set; }
+
+        public int FittedPeptideEnd { get; set; }
+
+        public bool ParentFitFailed { get; set; }
 
         [XmlElement()]
         public string Accession { get; set; }
@@ -1480,13 +1496,19 @@ namespace MSViewer
                     ParentMassMapper.TryGetIonRange(matched, out ionStart, out ionEnd);
                     var peptideStart = tagStart;
                     var peptideEnd = tagEnd;
-                    if (ParentMass > 0)
+                    if (FittedPeptideStart > 0 && FittedPeptideEnd >= FittedPeptideStart)
                     {
+                        peptideStart = Math.Max(0, FittedPeptideStart - 1);
+                        peptideEnd = Math.Min(Sequence.Length, FittedPeptideEnd);
+                    }
+                    else if (ParentMass > 0)
+                    {
+                        var ppm = MatchTolerancePpm > 0 ? MatchTolerancePpm : 10;
                         PeptideRegion region = null;
                         if (ionEnd > ionStart)
-                            region = TagProteinFitter.Fit(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ionStart, ionEnd, IsReverseMatch, 10);
+                            region = TagProteinFitter.Fit(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ionStart, ionEnd, IsReverseMatch, ppm);
                         if (region == null)
-                            region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, 10, ionStart, ionEnd, IsReverseMatch);
+                            region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ppm, ionStart, ionEnd, IsReverseMatch);
                         if (region != null && region.End >= region.Start)
                         {
                             peptideStart = Math.Max(0, region.Start - 1);

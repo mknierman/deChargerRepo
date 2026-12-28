@@ -514,6 +514,17 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
         return spec.PrecursorDetails[0].MZ;
     }
 
+    public int? ParentCharge(int scan)
+    {
+        var spec = spectra.FirstOrDefault(s => s.ScanNumber == scan);
+        if (spec == null || spec.PrecursorDetails == null || spec.PrecursorDetails.Count == 0)
+            return null;
+        var z = spec.PrecursorDetails[0].Z;
+        if (!z.HasValue || z.Value == 0)
+            return null;
+        return Math.Abs(z.Value);
+    }
+
     //public List<SpecPointCollection> ThermoRange(int startvalue, int endvalue, string startFilter = "")
     //{
     //    throw new NotImplementedException();
@@ -752,7 +763,7 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
 
         if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
-        sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber);
+        sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber, useProductScan);
         if (sInfo.ParentIon != null)
         {
             sInfo.ParentZ = sInfo.ParentIon.Z;
@@ -767,7 +778,7 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
     /// </summary>
     /// <param name="scanNumber"></param>
     /// <returns></returns>
-    public Cluster DetectParentIon(int scanNumberOfMs2)
+    public Cluster DetectParentIon(int scanNumberOfMs2, bool useProductScan = false)
     {
 
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
@@ -777,6 +788,13 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
         Debug.Print("Detecting Parent of " + scanNumberOfMs2);
 
         if (this.ScanType(scanNumberOfMs2) != "MS2") return null;
+
+        if (useProductScan)
+        {
+            var productParent = DetectParentFromProductScan(scanNumberOfMs2);
+            if (productParent != null)
+                return productParent;
+        }
 
         //if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
@@ -840,9 +858,31 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
             var candidates = ionCandidatesDetected.Where(p => p.Peaks != null && p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
             if (candidates.Any()) return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
 
-            // If we didn't find any ions in the merge of the 3 scans, let's just look at the original parent MS scan before we give up.  
-            //candidates = pIons.Where(p => p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
-            //if (candidates.Any()) return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
+            // Consolidation can drop a valid precursor cluster. Fall back to the parent MS1 scan.
+            candidates = pIons.Where(p => p.Peaks != null && p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
+            if (candidates.Any()) return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
+        }
+
+        return null;
+    }
+
+    Cluster DetectParentFromProductScan(int scanNumberOfMs2)
+    {
+        var parentmz = this.ParentMZ(scanNumberOfMs2);
+        if (!parentmz.HasValue)
+            return null;
+
+        try
+        {
+            var range = this[scanNumberOfMs2].Range(parentmz.Value - 3d, parentmz.Value + 3d).ToPointSet(k => k.Key, v => v.Value);
+            var ions = new ChargeDetector(range).DetectChargeStates(MassTolerance) ?? new List<Cluster>();
+            var candidates = ions.Where(p => p.Peaks != null && p.Peaks.Where(x => x.IsCorePeak && Math.Abs(parentmz.Value - x.MZ) < 0.05).Any());
+            if (candidates.Any())
+                return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
+        }
+        catch (Exception ex)
+        {
+            Debug.Print("Product-scan parent detection failed for scan " + scanNumberOfMs2 + ": " + ex.Message);
         }
 
         return null;

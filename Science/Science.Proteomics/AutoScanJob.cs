@@ -154,6 +154,10 @@ namespace Science.Proteomics
         public double? NTermDeltaMass { get; set; }
 
         public double? CTermDeltaMass { get; set; }
+
+        public double MatchTolerancePpm { get; set; }
+
+        public bool ParentFitFailed { get; set; }
     }
 
     /// <summary>
@@ -263,7 +267,7 @@ namespace Science.Proteomics
                 (group, index) => UnsearchedHit(group),
                 (group, index, ex) =>
                 {
-                    var row = BaseHit(group[0], group);
+                    var row = BaseHit(RepresentativeParent(group), group);
                     row.Status = AutoScanStatus.Error;
                     row.ErrorDetail = ex.Message;
                     Log(options, "ERR scan " + ScanLabel(group) + ": " + ex.Message);
@@ -300,7 +304,10 @@ namespace Science.Proteomics
             CancellationToken token)
         {
             var parent = group[0];
+            AssignParents(run, options, group);
+            parent = RepresentativeParent(group);
             var row = BaseHit(parent, group);
+            row.MatchTolerancePpm = options.Ppm > 0 ? options.Ppm : 10;
             var ions = new List<Cluster>();
             var detectErrors = new List<string>();
             foreach (var member in group)
@@ -392,7 +399,6 @@ namespace Science.Proteomics
                 return row;
             }
 
-            run.EnsureParent(parent, options.PrecursorFromProduct);
             row.ParentMass = parent.ParentMass;
             row.ParentZ = parent.ParentZ;
             row.Tag = top.MatchedTag;
@@ -409,13 +415,48 @@ namespace Science.Proteomics
             row.IsReverse = top.IsReverse;
             row.MismatchCount = top.MismatchCount;
             row.Status = AutoScanStatus.ForHit(top);
-            ParentMassMapper.Apply(row, options.Ppm > 0 ? options.Ppm : 10);
+            ParentMassMapper.Apply(row, row.MatchTolerancePpm);
+            if (row.PeptideStart <= 0 || row.PeptideEnd < row.PeptideStart)
+            {
+                row.ParentFitFailed = true;
+                row.ErrorDetail = AppendError(row.ErrorDetail, "Parent mass fit failed.");
+            }
             return row;
+        }
+
+        static void AssignParents(MsRun run, AutoScanOptions options, List<SpectrumInfo> group)
+        {
+            if (group == null)
+                return;
+            foreach (var member in group)
+            {
+                if (member == null)
+                    continue;
+                run.EnsureParent(member, options.PrecursorFromProduct);
+            }
+        }
+
+        static SpectrumInfo RepresentativeParent(List<SpectrumInfo> group)
+        {
+            if (group == null || group.Count == 0)
+                return new SpectrumInfo();
+            foreach (var member in group)
+            {
+                if (member != null && member.ParentMass.HasValue && member.ParentMass.Value > 0
+                    && member.ParentZ.HasValue && member.ParentZ.Value > 0)
+                    return member;
+            }
+            foreach (var member in group)
+            {
+                if (member != null && member.ParentMass.HasValue && member.ParentMass.Value > 0)
+                    return member;
+            }
+            return group[0];
         }
 
         static AutoScanHit UnsearchedHit(List<SpectrumInfo> group)
         {
-            var parent = group != null && group.Count > 0 ? group[0] : new SpectrumInfo();
+            var parent = RepresentativeParent(group);
             var row = BaseHit(parent, group);
             row.Status = AutoScanStatus.Unsearched;
             row.ErrorDetail = "Not searched because Auto Scan was cancelled.";

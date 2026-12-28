@@ -60,7 +60,12 @@ namespace Science.Proteomics
                 return null;
 
             if (ionEnd > ionStart && ionStart >= 0)
+            {
+                var fitted = TagProteinFitter.Fit(protein, tagStart, tagEnd, parentMass, ionStart, ionEnd, reverse, ppm);
+                if (fitted != null)
+                    return fitted;
                 return ExtendFromIons(protein, prefix, unknown, tagStart, tagEnd, parentMass, ppm, ionStart, ionEnd, reverse);
+            }
 
             return SearchByParentMass(protein, prefix, unknown, tagStart, tagEnd, parentMass, ppm);
         }

@@ -160,6 +160,11 @@ public class TextProvider : IMSProvider
         throw new NotImplementedException();
     }
 
+    public int? ParentCharge(int scan)
+    {
+        return null;
+    }
+
     //public List<SpecPointCollection> ThermoRange(int startvalue, int endvalue, string startFilter = "")
     //{
     //    throw new NotImplementedException();

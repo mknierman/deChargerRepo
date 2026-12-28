@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<indexedmzML xmlns="http://psi.hupo.org/ms/mzml">
+  <mzML xmlns="http://psi.hupo.org/ms/mzml" id="feqyak" version="1.1.0">
+    <cvList count="1">
+      <cv id="MS" fullName="Proteomics Standards Initiative Mass Spectrometry Ontology" version="4.1.0" URI="https://psidev.info/mzML"/>
+    </cvList>
+    <fileDescription>
+      <fileContent>
+        <cvParam cvRef="MS" accession="MS:1000579" name="MS1 spectrum" value=""/>
+        <cvParam cvRef="MS" accession="MS:1000580" name="MSn spectrum" value=""/>
+      </fileContent>
+    </fileDescription>
+    <run id="feqyak">
+      <spectrumList count="2">
+        <spectrum index="0" id="controllerType=0 controllerNumber=1 scan=1" defaultArrayLength="3">
+          <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
+          <cvParam cvRef="MS" accession="MS:1000130" name="positive scan" value=""/>
+          <scanList count="1">
+            <scan>
+              <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="60" unitName="second"/>
+            </scan>
+          </scanList>
+          <binaryDataArrayList count="2">
+            <binaryDataArray encodedLength="24">
+              <cvParam cvRef="MS" accession="MS:1000523" name="64-bit float" value=""/>
+              <cvParam cvRef="MS" accession="MS:1000514" name="m/z array" value=""/>
+              <binary>PIOG/gmTeEB2/YLdEJt4QK93f7wXo3hA</binary>
+            </binaryDataArray>
+            <binaryDataArray encodedLength="24">
+              <cvParam cvRef="MS" accession="MS:1000523" name="64-bit float" value=""/>
+              <cvParam cvRef="MS" accession="MS:1000515" name="intensity array" value=""/>
+              <binary>AAAAAABq+EAAAAAAABfhQAAAAAAAQL9A</binary>
+            </binaryDataArray>
+          </binaryDataArrayList>
+        </spectrum>
+        <spectrum index="1" id="controllerType=0 controllerNumber=1 scan=2" defaultArrayLength="30">
+          <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="2"/>
+          <cvParam cvRef="MS" accession="MS:1000130" name="positive scan" value=""/>
+          <scanList count="1">
+            <scan>
+              <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="61" unitName="second"/>
+            </scan>
+          </scanList>
+          <precursorList count="1">
+            <precursor spectrumRef="controllerType=0 controllerNumber=1 scan=1">
+              <selectedIonList count="1">
+                <selectedIon>
+                  <cvParam cvRef="MS" accession="MS:1000041" name="charge state" value="2"/>
+                  <cvParam cvRef="MS" accession="MS:1000744" name="selected ion m/z" value="393.189940"/>
+                </selectedIon>
+              </selectedIonList>
+              <activation>
+                <cvParam cvRef="MS" accession="MS:1000422" name="beam-type collision-induced dissociation" value=""/>
+              </activation>
+            </precursor>
+          </precursorList>
+          <binaryDataArrayList count="2">
+            <binaryDataArray encodedLength="240">
+              <cvParam cvRef="MS" accession="MS:1000523" name="64-bit float" value=""/>
+              <cvParam cvRef="MS" accession="MS:1000514" name="m/z array" value=""/>
+              <binary>9l0R/G9jYkB+HThnRIJiQNxGA3iLg2JAZAYq41+iYkDCL/XzpqNiQErvG197wmJAT+lg/Z9Ea0A10lJ5u2RrQBu7RPXWhGtA7iB2ptBRcUBhFW9k3mFxQNQJaCLscXFAWOIBZVPTd0DL1voiYeN3QD7L8+Bu83dAICQLmMBSeUCTGARWzmJ5QAYN/RPccnlAiuWWVkPUf0D92Y8UUeR/QHDOiNJe9H9A6Egu/+HBgUAiwyre6MmBQFs9J73v0YFA3Xu45Hjyg0C+K4L/LfqDQBf2tMN/+oNA+KV+3jQChEBQcLGihgKEQDEge707CoRA</binary>
+            </binaryDataArray>
+            <binaryDataArray encodedLength="240">
+              <cvParam cvRef="MS" accession="MS:1000523" name="64-bit float" value=""/>
+              <cvParam cvRef="MS" accession="MS:1000515" name="intensity array" value=""/>
+              <binary>AAAAAADl0EAAAAAAAMDSQAAAAAAAp7dAAAAAAABAukAAAAAAAKCVQAAAAAAAAJhAAAAAAAA20EAAAAAAALK2QAAAAAAAwJRAAAAAAAD40UAAAAAAACi5QAAAAAAAAJdAAAAAAAAOz0AAAAAAAL21QAAAAAAA4JNAAAAAAAAw0UAAAAAAABC4QAAAAAAAAJZAAAAAAACwzUAAAAAAAMi0QAAAAAAAAJNAAAAAAABo0EAAAAAAAPi2QAAAAAAAAJVAAAAAAABSzEAAAAAAAEDPQAAAAAAA07NAAAAAAADgtUAAAAAAACCSQAAAAAAAAJRA</binary>
+            </binaryDataArray>
+          </binaryDataArrayList>
+        </spectrum>
+      </spectrumList>
+    </run>
+  </mzML>
+</indexedmzML>
