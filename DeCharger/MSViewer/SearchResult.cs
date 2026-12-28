@@ -1253,7 +1253,7 @@ namespace MSViewer
                 }
 
 
-                MSViewer.FindSequenceTags.SequenceTag match = null;
+                FindSequenceTags.SequenceTag match = null;
 
                 if (AllsqsTags.Any(a => a.Sequence == (PairMatch)))
                 {
@@ -1292,7 +1292,7 @@ namespace MSViewer
                             End = aas.GetRange(pm.end, 1).First().End,
                             RawSequence = pm.match,
                             Score = match.Score,
-                            IndividualAAs = aas != new List<MSViewer.FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<MSViewer.FindSequenceTags.AminoAcids>(),
+                            IndividualAAs = aas != new List<FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<FindSequenceTags.AminoAcids>(),
                             Index = match.Index + pm.start + pm.end + pm.match,
                             MaxScore = match.MaxScore,
                             DatabaseHitsValue = match.DatabaseHitsValue,
@@ -1317,7 +1317,7 @@ namespace MSViewer
                             End = aas.GetRange(pm.end, 1).First().End,
                             RawSequence = pm.match,
                             Score = match.Score,
-                            IndividualAAs = aas != new List<MSViewer.FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<MSViewer.FindSequenceTags.AminoAcids>(),
+                            IndividualAAs = aas != new List<FindSequenceTags.AminoAcids>() ? aas.GetRange(pm.start, pm.end - pm.start + 1) : new List<FindSequenceTags.AminoAcids>(),
                             Index = match.Index + pm.start + pm.end + pm.match,
                             MaxScore = match.MaxScore,
                             DatabaseHitsValue = match.DatabaseHitsValue,
