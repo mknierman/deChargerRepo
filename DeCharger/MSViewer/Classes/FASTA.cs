@@ -66,5 +66,21 @@ namespace MSViewer.Classes
             }
         }
 
+        /// <summary>
+        /// Case-insensitive I/L-neutral substring match used by the Proteins tab lookup.
+        /// </summary>
+        public bool ContainsIsobaricFragment(string query)
+        {
+            if (string.IsNullOrEmpty(query) || Sequence == null)
+                return false;
+
+            var haystack = ModifiedSequenceforL;
+            if (haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+
+            var reverse = new string(query.ToCharArray().Reverse().ToArray());
+            return haystack.IndexOf(reverse, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
     }
 }
