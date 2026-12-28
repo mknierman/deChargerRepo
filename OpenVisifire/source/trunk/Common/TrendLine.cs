@@ -1028,7 +1028,12 @@ namespace Visifire.Charts
                         trendLine.Visual = null;
                     }
                 }
+
+                return;
             }
+
+            if (e.NewValue == null)
+                return;
 
             // Double / Int32 value entered in Managed Code
             if (e.NewValue.GetType().Equals(typeof(Double)) || e.NewValue.GetType().Equals(typeof(Int32)))
@@ -1098,7 +1103,12 @@ namespace Visifire.Charts
                         trendLine.Visual = null;
                     }
                 }
+
+                return;
             }
+
+            if (e.NewValue == null)
+                return;
 
             // Double / Int32 value entered in Managed Code
             if (e.NewValue.GetType().Equals(typeof(Double)) || e.NewValue.GetType().Equals(typeof(Int32)))
