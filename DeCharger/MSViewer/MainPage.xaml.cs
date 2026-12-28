@@ -13707,6 +13707,9 @@ namespace MSViewer
                             StartScan = start,
                             EndScan = end,
                             PrecursorFromProduct = Properties.Settings.Default.PrecursorFromProductEnabled,
+                            AutoMergingEnabled = Properties.Settings.Default.AutoMergingEnabled,
+                            AutoMergePrecursorToleranceDa = Properties.Settings.Default.AutoMergePrecursorToleranceDa,
+                            AutoMergeRetentionTimeWindowMin = Properties.Settings.Default.AutoMergeRetentionTimeWindowMin,
                             CancellationToken = cToken,
                             Progress = (current, total, message) =>
                             {

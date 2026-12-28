@@ -84,9 +84,11 @@ namespace MSViewer
             var queryStart = hit.QueryStart > 0 ? hit.QueryStart : (tag.Length > 0 ? 1 : 0);
             var queryEnd = hit.QueryEnd > 0 ? hit.QueryEnd : (tag.Length > 0 ? tag.Length : 0);
 
+            var status = string.IsNullOrEmpty(hit.Status) ? Science.Proteomics.AutoScanStatus.NoHit : hit.Status;
+            var identified = Science.Proteomics.AutoScanStatus.IsIdentified(status);
             var result = new SearchResult
             {
-                ScanNumbers = hit.Scan.ToString(CultureInfo.InvariantCulture),
+                ScanNumbers = string.IsNullOrEmpty(hit.ScanNumbers) ? hit.Scan.ToString(CultureInfo.InvariantCulture) : hit.ScanNumbers,
                 ParentMass = hit.ParentMass.HasValue ? hit.ParentMass.Value : 0,
                 ParentZ = hit.ParentZ.HasValue ? hit.ParentZ.Value : 0,
                 Parentz_s = hit.ParentZ.HasValue ? hit.ParentZ.Value.ToString(CultureInfo.InvariantCulture) : string.Empty,
@@ -104,7 +106,9 @@ namespace MSViewer
                 BlastQueryEnd = queryEnd,
                 PairMatch = new List<string> { tag },
                 CurntIons = hit.Ions != null ? new List<Cluster>(hit.Ions) : new List<Cluster>(),
-                IsAutoScanIdentified = true,
+                IsAutoScanIdentified = identified,
+                AutoScanStatus = status,
+                AutoScanError = hit.ErrorDetail ?? string.Empty,
                 DontShowall = true,
                 TagFound = tag.Length > 0,
                 IsReverseMatch = hit.IsReverse
@@ -127,7 +131,8 @@ namespace MSViewer
             if (hit.ParentZ.HasValue)
                 spec.ParentZ = hit.ParentZ;
             result.allspectrums.Add(spec);
-            result.MapTagToProtein();
+            if (identified)
+                result.MapTagToProtein();
             return result;
         }
 
@@ -524,6 +529,10 @@ namespace MSViewer
 
         [XmlElement()]
         public bool IsAutoScanIdentified { get; set; }
+
+        public string AutoScanStatus { get; set; }
+
+        public string AutoScanError { get; set; }
 
         [XmlElement()]
         public string Accession { get; set; }
@@ -1473,7 +1482,11 @@ namespace MSViewer
                     var peptideEnd = tagEnd;
                     if (ParentMass > 0)
                     {
-                        var region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, 10, ionStart, ionEnd, IsReverseMatch);
+                        PeptideRegion region = null;
+                        if (ionEnd > ionStart)
+                            region = TagProteinFitter.Fit(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ionStart, ionEnd, IsReverseMatch, 10);
+                        if (region == null)
+                            region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, 10, ionStart, ionEnd, IsReverseMatch);
                         if (region != null && region.End >= region.Start)
                         {
                             peptideStart = Math.Max(0, region.Start - 1);

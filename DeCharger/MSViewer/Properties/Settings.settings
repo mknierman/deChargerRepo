@@ -1613,6 +1613,12 @@ dHex(2)Hex(4)HexNAc(5)	dHex(2) Hex(4) HexNAc(5)	1955.723975</Value>
     <Setting Name="AutoMergingEnabled" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">False</Value>
     </Setting>
+    <Setting Name="AutoMergePrecursorToleranceDa" Type="System.Double" Scope="User">
+      <Value Profile="(Default)">0.5</Value>
+    </Setting>
+    <Setting Name="AutoMergeRetentionTimeWindowMin" Type="System.Double" Scope="User">
+      <Value Profile="(Default)">5</Value>
+    </Setting>
     <Setting Name="ExpressSearch" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">True</Value>
     </Setting>

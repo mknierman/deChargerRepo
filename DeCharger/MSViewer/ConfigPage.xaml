@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:p="clr-namespace:MSViewer.Properties"
     Width="926.994"
-    Height="552.194"
+    Height="610"
     Title="Settings"
     xmlns:sdk="http://schemas.microsoft.com/winfx/2006/xaml/presentation/sdk"
     ResizeMode="NoResize"
@@ -431,12 +431,40 @@
             HorizontalAlignment="Left"
             Margin="23,376,0,0"
             VerticalAlignment="Top" />
+        <Label
+            Content="Merge precursor tolerance (Da)"
+            ToolTip="Scans merge when parent masses differ by less than this many daltons."
+            HorizontalAlignment="Left"
+            Margin="43,394,0,0"
+            VerticalAlignment="Top" />
+        <TextBox
+            Text="{Binding AutoMergePrecursorToleranceDa, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
+            ToolTip="Default 0.5 Da."
+            Height="20"
+            HorizontalAlignment="Left"
+            Margin="230,396,0,0"
+            VerticalAlignment="Top"
+            Width="42" />
+        <Label
+            Content="Merge retention time window (min)"
+            ToolTip="Scans merge when retention times differ by less than this many minutes."
+            HorizontalAlignment="Left"
+            Margin="290,394,0,0"
+            VerticalAlignment="Top" />
+        <TextBox
+            Text="{Binding AutoMergeRetentionTimeWindowMin, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
+            ToolTip="Default 5 min."
+            Height="20"
+            HorizontalAlignment="Left"
+            Margin="500,396,0,0"
+            VerticalAlignment="Top"
+            Width="42" />
         <CheckBox
             Content="Native Spectral Averaging"
             ToolTip="When Averaging spectra, use the native API (when available) to do the averaging.  "
             IsChecked="{Binding NativeAveragingEnabled, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
             HorizontalAlignment="Left"
-            Margin="23,396,0,0"
+            Margin="23,420,0,0"
             VerticalAlignment="Top"
             RenderTransformOrigin="0.45,0.467" />
         <CheckBox
@@ -444,12 +472,12 @@
             ToolTip="Use unfragmented Precursor in Product scan to determine Precursor Mass.  "
             IsChecked="{Binding PrecursorFromProductEnabled, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
             HorizontalAlignment="Left"
-            Margin="23,416,0,0"
+            Margin="23,440,0,0"
             VerticalAlignment="Top" />
         <Label
             Height="28"
             HorizontalAlignment="Left"
-            Margin="16,431,0,0"
+            Margin="16,455,0,0"
             x:Name="label2_Copy"
             VerticalAlignment="Top"
             Width="123"
@@ -472,14 +500,14 @@
             ToolTipService.ToolTip="Enter CID or ETD or HCD or whatever activation you want.  That will replace the activation supplied with the spectra.  Leave blank to use the supplied activation. "
             Height="18"
             HorizontalAlignment="Left"
-            Margin="150,436,0,0"
+            Margin="150,460,0,0"
             VerticalAlignment="Top"
             Width="62"
             Grid.RowSpan="2" />
         <ComboBox
             x:Name="cmbIsotopeTable"
             HorizontalAlignment="Left"
-            Margin="150,467,0,0"
+            Margin="150,491,0,0"
             Grid.RowSpan="2"
             VerticalAlignment="Top"
             Width="232"
@@ -488,7 +516,7 @@
             Content="Choose Molecule Type:"
             HorizontalAlignment="Left"
             Height="25"
-            Margin="16,464,0,0"
+            Margin="16,488,0,0"
             Grid.RowSpan="2"
             VerticalAlignment="Top"
             Width="132" />

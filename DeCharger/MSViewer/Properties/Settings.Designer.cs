@@ -1638,6 +1638,30 @@ U	306.0252""")]
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.5")]
+        public double AutoMergePrecursorToleranceDa {
+            get {
+                return ((double)(this["AutoMergePrecursorToleranceDa"]));
+            }
+            set {
+                this["AutoMergePrecursorToleranceDa"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("5")]
+        public double AutoMergeRetentionTimeWindowMin {
+            get {
+                return ((double)(this["AutoMergeRetentionTimeWindowMin"]));
+            }
+            set {
+                this["AutoMergeRetentionTimeWindowMin"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("True")]
         public bool ExpressSearch {
             get {

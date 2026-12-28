@@ -87,8 +87,11 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="ActivationScanFilter.cs" />
     <Compile Include="AminoAcidHelpers.cs" />
     <Compile Include="AutoScanJob.cs" />
+    <Compile Include="AutoScanStatus.cs" />
+    <Compile Include="BlastMatchPolicy.cs" />
     <Compile Include="FastaReader.cs" />
     <Compile Include="FindSequenceTags.cs" />
     <Compile Include="InitialAA.cs" />
@@ -96,7 +99,10 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="ProteinSearch.cs" />
     <Compile Include="ResidueMassTable.cs" />
+    <Compile Include="ScanAutoMerger.cs" />
     <Compile Include="SequenceTagger.cs" />
+    <Compile Include="TagProteinFitter.cs" />
+    <Compile Include="TagSelector.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\MassSpectrometry\MassSpectrometry.csproj">
