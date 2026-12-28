@@ -13605,30 +13605,17 @@ namespace MSViewer
                 return;
             }
 
+            if (!DechargerVM.UseFasta || App.lstFasta == null || App.lstFasta.Count == 0)
+            {
+                lblDataSource.Text = "Load FASTA for search.";
+                btnSequenceSearchSource.ToolTip = "Load FASTA for search.";
+                System.Windows.MessageBox.Show("Load a FASTA file before Generate.", "No FASTA loaded", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+                return;
+            }
+
             Dictionary<Guid, List<string>> alltheblastptagsforsequences = new Dictionary<Guid, List<string>>();
             NetworkIssues = false;
             var allthevalues = new Dictionary<Guid, BlastpTags>();
-            //txtblkSequenceSearchResult.Visibility = System.Windows.Visibility.Hidden;
-
-            //string path = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-
-            //string currentfilefolderpath = path + "\\AutoScanResults";
-
-            //if (!System.IO.Directory.Exists(currentfilefolderpath))
-            //{
-            //    System.IO.Directory.CreateDirectory(currentfilefolderpath);
-            //}
-
-            if (!NetworkInterface.GetIsNetworkAvailable())
-            {
-                if (!DechargerVM.UseFasta)
-                {
-                    lblDataSource.Text = "Load FASTA for search.";
-                    btnSequenceSearchSource.ToolTip = "Load FASTA for search.";
-                    System.Windows.MessageBox.Show("No network connectivity. Use a FASTA file for search.");
-                    return;
-                }
-            }
 
             //int numberofautoscans = 0;
             //int numberofmergedautoscans = 0;
@@ -13683,213 +13670,60 @@ namespace MSViewer
 
             cTokenSource = new CancellationTokenSource();
             var cToken = cTokenSource.Token;
+            var includeDipeptides = chkDipeptides.IsChecked == true;
+            var massLookup = includeDipeptides ? ComboMassLookup : MassLookup;
+            if (massLookup != null)
+                massLookup = new Dictionary<double, string>(massLookup);
+            var fasta = App.lstFasta.Select(f => new FastaRecord
+            {
+                Accession = f.Accession,
+                Description = f.Description,
+                Sequence = f.Sequence,
+                SequenceId = f.SequenceID,
+                Species = f.Species
+            }).ToList();
+            var useBlast = Properties.Settings.Default.UseBlast;
+            var minTagLength = Properties.Settings.Default.SequenceTagLength;
+            var ppm = MainPointProvider.MassTolerance;
+            var activation = ActivationParser.Parse(Properties.Settings.Default.ActivationOverride);
 
-            ParallelOptions prlop = new ParallelOptions();
-            prlop.MaxDegreeOfParallelism = usingParallel ? Math.Max(Environment.ProcessorCount - 2, 1) : 1;
-            if (System.Diagnostics.Debugger.IsAttached) prlop.MaxDegreeOfParallelism = 1;
-            prlop.CancellationToken = cToken;
-
-            //StringBuilder AlltheSequencetagsfromallscans = new StringBuilder();
-
-            // DateTime dtbeforetags = DateTime.Now;
-
-            //mergeView = new ListCollectionView(mgrspectra);
-
-            //List<List<SpectrumInfo>> relativespectralinfo = new List<List<SpectrumInfo>>();
-
-            //if (!(Properties.Settings.Default.UseBlast && DechargerVM.UseFasta))
-            //{
-            //    relativespectralinfo.Add(mgrspectra.Where(a => a.RelativeIntensity >= 0.5).ToList());
-            //    relativespectralinfo.Add(mgrspectra.Where(a => a.RelativeIntensity < 0.5 && a.RelativeIntensity >= 0.1).ToList());
-            //    relativespectralinfo.Add(mgrspectra.Where(a => a.RelativeIntensity < 0.1).ToList());
-            //}
-            //else if (Properties.Settings.Default.UseBlast && DechargerVM.UseFasta)
-            //{
-            //    relativespectralinfo = GetindividualSpectrum(mgrspectra);
-            //}
-
-            //Dispatcher.BeginInvoke((Action)(() =>
-            //{
-            //    bsyforAutoScan.Maximum = 0;
-            //    bsyforAutoScan.Minimum = start;
-            //    //bsyforAutoScan.IsIndeterminate = true;
-            //}));
-
-            //execute while loop on a background thread by starting a new Task...:
             System.Threading.Tasks.Task.Factory.StartNew(
             () =>
             {
                 try
                 {
-                    // Populate the Parent Mass of all MS2 scans
-                    var scanInfoList = new List<SpectrumInfo>();
-                    //= MainPointProvider.GetParentInfo(cToken, start, end).Where(a => a.ParentIon != null).OrderByDescending(s=>s.Intensity).ToList(); //.Where(a => a.ParentIon != null && a.Activation != null).GroupBy(a => (int)a.TimeSort).Where(a => a.Count() >= 2).ToList();
-                    double progress = 0;
-                    double newProgress = 0;
-
-                    for (int aScanNum = start; aScanNum <= end; aScanNum++)
+                    using (var run = MsRun.Wrap(MainPointProvider))
                     {
-                        if (cToken.IsCancellationRequested)
-                            throw new OperationCanceledException();
-
-                        scanInfoList.AddSkipNull(MainPointProvider.GetParentInfo(aScanNum));
-
-                        newProgress = ((double)aScanNum / ((end + 1) - start)) * 100;
-
-                        if ((int)progress < (int)newProgress)
+                        AutoScanJob.Run(run, fasta, new AutoScanOptions
                         {
-                            progress = newProgress;
-                            // Updating the UI is expensive, so only do it when the percentage has changed.
-                            Dispatcher.BeginInvoke((Action)(() =>
+                            Ppm = ppm,
+                            MinCharge = 1,
+                            MaxCharge = 40,
+                            MinTagLength = minTagLength > 0 ? minTagLength : 4,
+                            IncludeDipeptides = includeDipeptides,
+                            UseBlast = useBlast,
+                            Activation = activation,
+                            MassLookup = massLookup,
+                            StartScan = start,
+                            EndScan = end,
+                            PrecursorFromProduct = Properties.Settings.Default.PrecursorFromProductEnabled,
+                            CancellationToken = cToken,
+                            Progress = (current, total, message) =>
                             {
-                                bsyforAutoScan.Value = (int)progress;
-                                lblAutoScanNumberofScans.Content = "Detecting Parent Masses: " + bsyforAutoScan.Value + "%";
-                            }));
-                        }
+                                Dispatcher.BeginInvoke((Action)(() =>
+                                {
+                                    if (total > 0)
+                                        bsyforAutoScan.Value = Math.Min(100, (int)((current * 100.0) / total));
+                                    lblAutoScanNumberofScans.Content = message;
+                                }));
+                            },
+                            OnHit = hit =>
+                            {
+                                var searchHit = SearchResult.FromAutoScanHit(hit);
+                                Dispatcher.BeginInvoke((Action)(() => DechargerVM.SearchResults.Add(searchHit)));
+                            }
+                        });
                     }
-
-                    Dispatcher.BeginInvoke((Action)(() =>
-                    {
-                        //bsyforAutoScan.Value = (int)(((float)aScanNum / ((end + 1) - start)) * 100);
-                        lblAutoScanNumberofScans.Content = "Looking for spectra to merge";
-                    }));
-
-                    var mergeGroups = new List<List<SpectrumInfo>>();
-
-                    double groupingMassDelta = 0.5;  //amu
-                    float groupingTimeDelta = 5;  //minutes
-
-                    // Go through parent list and identify merge groups
-                    // Mark the group members, so that there are no repeats when parallel execution.
-                    foreach (var sil in scanInfoList.Where(a => a.ParentIon != null))
-                    {
-                        if (sil.IsMergeMember) continue;
-
-                        if (Properties.Settings.Default.AutoMergingEnabled)
-                        {
-                            // find other scans close to si in RT and Parent Mass
-                            var scanGroup = scanInfoList.Where(s => s.ParentIon != null && (s.IsMergeMember == false) && (Math.Abs(s.ParentMass.Value - sil.ParentMass.Value) < groupingMassDelta) && (Math.Abs(s.RetentionTime.Value - sil.RetentionTime.Value) < groupingTimeDelta) && (string.IsNullOrEmpty(Properties.Settings.Default.ActivationOverride) == false ? true : MassSpectrometry.MassSpecExtensions.CanMergeActivations(sil.Activation, s.Activation)));
-                            mergeGroups.Add(scanGroup.ToList());
-
-                            foreach (var aScan in scanGroup) aScan.IsMergeMember = true;
-                        }
-                        else
-                        {
-                            mergeGroups.Add(scanInfoList.Where(s => s.ParentIon != null && s.ScanNumber == sil.ScanNumber).ToList());
-                        }
-                    }
-
-                    Dispatcher.BeginInvoke((Action)(() =>
-                    {
-                        bsyforAutoScan.Value = 0;
-                        lblAutoScanNumberofScans.Content = "Searching for de novo tags and proteins. ";
-                    }));
-
-                    progress = 0;
-                    newProgress = 0;
-
-                    var totalIonCurrent = mergeGroups.Sum(mg => mg.Sum(si => si.Intensity));
-
-                    // iterate through singles and groups in descending intensity order
-                    Parallel.ForEach(mergeGroups.OrderByDescending(s => s.Sum(x => x.Intensity)), prlop, aScanInfoGroup =>
-                    {
-                        // Generate a single spectrum object with merged or single spectrum as needed
-                        var spectrum = new SuperSpectrum(MainPointProvider, aScanInfoGroup.Select(sig => sig.ScanNumber).ToArray());
-
-                        //IEnumerable<SearchResult> tagResults = new List<SearchResult>();
-                        var modifications = new List<double>();
-                        var mdf = new ModificationsList();
-
-                        // Find tags in forward direction
-                        var denovoTags = FindAllSequenceTagsWithoutModifications(spectrum.Ions, modifications, ref mdf, spectrum.ParentIon.MonoMass, true, cToken)
-                                                     .Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength)
-                                                     .OrderByDescending(a => a.Sequence.Length)
-                                                     .ToList();
-
-                        // Find tags in reverse direction -- really needed?
-                        //denovoTags.AddRange(FindAllSequenceTagsWithoutModifications(spectrum.Ions, modifications, ref mdf, spectrum.ParentIon.MonoMass, false)
-                        //                                                            .OrderByDescending(a => a.Sequence.Length)
-                        //                                                            .Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength)
-                        //                                                            .ToList());
-
-                        //denovoTags = denovoTags.GroupBy(a => a.RawSequence).Select(a => a.First()).ToList();
-
-                        var results = new List<SearchResult>();
-
-                        var tagsToSearch = denovoTags.Where(t => t.Sequence.Length >= Properties.Settings.Default.SequenceTagLength);
-
-                        if (tagsToSearch.Any())
-                        {
-                            Debug.Print("Tags found for Scan " + string.Join(",", aScanInfoGroup.Select(s => s.ScanNumber)));
-                            Debug.Print(string.Join("\n", tagsToSearch.Select(t => t.Sequence)));
-                        }
-
-                        if (Properties.Settings.Default.UseThoroughSearch == false && tagsToSearch.Count() > 2)
-                        {
-                            var tempTags = new List<FindSequenceTags.SequenceTag>();
-                            tempTags.Add(tagsToSearch.OrderByDescending(t => t.Sequence.Length).MinBy(t => t.Score));  // best score
-                            tempTags.Add(tagsToSearch.Except(tempTags).OrderBy(t => t.Score).MaxBy(t => t.Sequence.Length));  // longest
-                            tagsToSearch = tempTags;
-                        }
-
-                        Debug.Print("Searching " + tagsToSearch.Count() + " tags");
-
-                        results.AddRange(SearchForProteins(tagsToSearch.Select(t => t.Sequence), denovoTags.Where(tag => tag.Sequence.Length >= Properties.Settings.Default.SequenceTagLength), spectrum, Properties.Settings.Default.UseBlast, cToken, false));
-
-                        //foreach (var aTag in tagsToSearch) /// Properties.Settings.Default.SequenceTagLength)
-                        //{
-                        //    try
-                        //    {
-                        //        results.AddRange(SearchforSequence(aTag.Sequence, denovoTags.Where(tag => tag.Sequence.Length >= Properties.Settings.Default.SequenceTagLength), spectrum));
-
-                        //        if (cToken.IsCancellationRequested)
-                        //            return;  // this should never happen
-
-                        //        //TODO: get rid of this warningException.  Pass in a UI argument that tells the function to abort without exception when count is maxxed out.
-                        //    }
-                        //    catch (WarningException)
-                        //    {
-                        //        Debug.Print("warningException caught");
-                        //        continue;
-                        //    }
-                        //}
-
-                        newProgress += aScanInfoGroup.Sum(sig => sig.Intensity);
-
-                        if ((int)((newProgress / totalIonCurrent) * 100) > (int)((progress / totalIonCurrent) * 100))
-                        {
-                            progress = newProgress;
-
-                            Dispatcher.BeginInvoke((Action)(() =>
-                            {
-                                bsyforAutoScan.Value = (int)((progress / totalIonCurrent) * 100);
-                                lblAutoScanNumberofScans.Content = "Searching for de novo tags and proteins: " + bsyforAutoScan.Value + "%";
-                            }));
-                        }
-
-                        //TODO: Add result anyway for de novo tab!
-                        if (results.Any() == false) return;  // no matches?  exit here...
-
-                        // Pick the best alignment from the results by which one has the most string matches to tags ??
-                        var topHit = results.MaxBy(x => x.TagHits * (x.IsBlastResult ? x.BlastTag.Length : x.QueryTag.Length));  // use expect score to rank for blast hits?
-
-                        topHit.ApplySpectrumDetails(spectrum);
-                        topHit.DontShowall = true;
-                        topHit.IsAutoScanIdentified = true;
-                        topHit.TagCount = denovoTags.Count();
-                        topHit.allspectrums = aScanInfoGroup;  //specs;
-                        topHit.TagForTopProtein = topHit.BlastedTagForTopProtein;  // denovoTags.MaxBy(t => t.Sequence.Length).Sequence;
-
-                        // Add the search hit to our results collection VM bound to the UI
-                        lock (mainWindow)
-                        {
-                            Dispatcher.BeginInvoke((Action)(() =>
-                            {
-                                //searchHit.IsConfirmed = UpdateCurrentConfirmSequence(searchHit);
-                                DechargerVM.SearchResults.Add(topHit);
-                            }), System.Windows.Threading.DispatcherPriority.Normal, null);
-                        }
-                    });
 
                     Dispatcher.BeginInvoke((Action)(() =>
                     {
