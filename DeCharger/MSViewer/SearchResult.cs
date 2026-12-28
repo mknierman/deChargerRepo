@@ -98,8 +98,8 @@ namespace MSViewer
                 TagForTopProtein = tag,
                 BlastedTagForTopProtein = tag,
                 BlastTagforTopProtein = tag,
-                BlastTagStart = hit.SubjectStart,
-                BlastTagEnd = hit.SubjectEnd,
+                BlastTagStart = ProteinTagCoordinates.StoreStart(hit.SubjectStart),
+                BlastTagEnd = ProteinTagCoordinates.StoreEnd(hit.SubjectEnd),
                 BlastQueryStart = queryStart,
                 BlastQueryEnd = queryEnd,
                 PairMatch = new List<string> { tag },
@@ -1428,51 +1428,48 @@ namespace MSViewer
             if (_mt != null && _mt.Count > 0)
                 return;
 
-            if (!string.IsNullOrEmpty(Sequence) && BlastTagStart > 0 && BlastTagEnd >= BlastTagStart)
+            int tagStart;
+            int tagEnd;
+            string proteinTag;
+            if (ProteinTagCoordinates.TryGetSlice(Sequence, BlastTagStart, BlastTagEnd, out tagStart, out tagEnd, out proteinTag))
             {
-                var tagStart = Math.Max(0, BlastTagStart - 1);
-                var tagEnd = Math.Min(Sequence.Length, BlastTagEnd);
-                if (tagEnd > tagStart)
+                var experimentalTag = QueryTag;
+                var matched = ProteinSearch.FindMatchingTag(AllsqsTags, experimentalTag);
+                double ionStart;
+                double ionEnd;
+                ParentMassMapper.TryGetIonRange(matched, out ionStart, out ionEnd);
+                var peptideStart = tagStart;
+                var peptideEnd = tagEnd;
+                if (ParentMass > 0)
                 {
-                    var experimentalTag = QueryTag;
-                    var matched = ProteinSearch.FindMatchingTag(AllsqsTags, experimentalTag);
-                    double ionStart;
-                    double ionEnd;
-                    ParentMassMapper.TryGetIonRange(matched, out ionStart, out ionEnd);
-                    var peptideStart = tagStart;
-                    var peptideEnd = tagEnd;
-                    if (ParentMass > 0)
+                    var region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, 10, ionStart, ionEnd, IsReverseMatch);
+                    if (region != null && region.End >= region.Start)
                     {
-                        var region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, 10, ionStart, ionEnd, IsReverseMatch);
-                        if (region != null && region.End >= region.Start)
-                        {
-                            peptideStart = Math.Max(0, region.Start - 1);
-                            peptideEnd = Math.Min(Sequence.Length, region.End);
-                        }
+                        peptideStart = Math.Max(0, region.Start - 1);
+                        peptideEnd = Math.Min(Sequence.Length, region.End);
                     }
-                    var proteinTag = Sequence.Substring(tagStart, tagEnd - tagStart);
-                    var forwardOnProtein = proteinTag.MakeLeucineNeutral() == (experimentalTag ?? string.Empty).MakeLeucineNeutral();
-
-                    _mt = new List<MSViewer.MatchStartEnds>();
-                    AddSpan(_mt, 0, peptideStart, AminAcidConfidence.NotPossible, null);
-                    AddSpan(_mt, peptideStart, tagStart, AminAcidConfidence.Possible, Sequence.Substring(peptideStart, tagStart - peptideStart));
-                    var sure = AddSpan(_mt, tagStart, tagEnd, AminAcidConfidence.Sure, string.IsNullOrEmpty(experimentalTag) ? proteinTag : experimentalTag);
-                    if (sure != null)
-                    {
-                        sure.MainSequence = forwardOnProtein;
-                        sure.ReverseSequence = !forwardOnProtein;
-                        if (matched != null)
-                            sure.RawSequenceTag = matched.RawSequence;
-                        if (ionEnd > ionStart)
-                        {
-                            sure.StartMonoMass = ionStart;
-                            sure.EndMonoMass = ionEnd;
-                        }
-                    }
-                    AddSpan(_mt, tagEnd, peptideEnd, AminAcidConfidence.Possible, Sequence.Substring(tagEnd, peptideEnd - tagEnd));
-                    AddSpan(_mt, peptideEnd, Sequence.Length, AminAcidConfidence.NotPossible, null);
-                    return;
                 }
+                var forwardOnProtein = proteinTag.MakeLeucineNeutral() == (experimentalTag ?? string.Empty).MakeLeucineNeutral();
+
+                _mt = new List<MSViewer.MatchStartEnds>();
+                AddSpan(_mt, 0, peptideStart, AminAcidConfidence.NotPossible, null);
+                AddSpan(_mt, peptideStart, tagStart, AminAcidConfidence.Possible, Sequence.Substring(peptideStart, tagStart - peptideStart));
+                var sure = AddSpan(_mt, tagStart, tagEnd, AminAcidConfidence.Sure, string.IsNullOrEmpty(experimentalTag) ? proteinTag : experimentalTag);
+                if (sure != null)
+                {
+                    sure.MainSequence = forwardOnProtein;
+                    sure.ReverseSequence = !forwardOnProtein;
+                    if (matched != null)
+                        sure.RawSequenceTag = matched.RawSequence;
+                    if (ionEnd > ionStart)
+                    {
+                        sure.StartMonoMass = ionStart;
+                        sure.EndMonoMass = ionEnd;
+                    }
+                }
+                AddSpan(_mt, tagEnd, peptideEnd, AminAcidConfidence.Possible, Sequence.Substring(tagEnd, peptideEnd - tagEnd));
+                AddSpan(_mt, peptideEnd, Sequence.Length, AminAcidConfidence.NotPossible, null);
+                return;
             }
 
             try

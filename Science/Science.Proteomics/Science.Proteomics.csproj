@@ -93,6 +93,7 @@
     <Compile Include="ParentMassMapper.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="ProteinSearch.cs" />
+    <Compile Include="ProteinTagCoordinates.cs" />
     <Compile Include="ResidueMassTable.cs" />
     <Compile Include="SequenceTagger.cs" />
   </ItemGroup>
