@@ -120,6 +120,26 @@ namespace MassSpectrometry
             return Provider.Contains(scan);
         }
 
+        /// <summary>
+        /// Instrument or file header precursor charge, without assumed-charge fallback.
+        /// </summary>
+        public int? ParentCharge(int scan)
+        {
+            lock (Provider)
+            {
+                try
+                {
+                    var z = Provider.ParentCharge(scan);
+                    if (z.HasValue && z.Value != 0)
+                        return Math.Abs(z.Value);
+                }
+                catch
+                {
+                }
+                return null;
+            }
+        }
+
         public static void NormalizeScanRange(ref int startScan, ref int endScan)
         {
             if (startScan < 1)

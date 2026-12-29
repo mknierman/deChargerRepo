@@ -911,7 +911,7 @@
                                                                             </DataGrid.CommandBindings>
                                                                             <DataGrid.Columns>
                                                                                 <DataGridTextColumn  Width="60" x:Name="dtSearchScans" IsReadOnly="True" Header="Scan(s)" CanUserResize="True" SortMemberPath="AppendedScanNumber" CanUserReorder="False" Binding="{Binding Path=ScanNumbers}" ></DataGridTextColumn>
-                                                                                <DataGridTextColumn Width="62" IsReadOnly="True" Header="Status" CanUserResize="True" CanUserReorder="False" Binding="{Binding Path=AutoScanStatus}">
+                                                                                <DataGridTextColumn Width="92" IsReadOnly="True" Header="Status" CanUserResize="True" CanUserReorder="False" Binding="{Binding Path=AutoScanStatus}">
                                                                                     <DataGridTextColumn.ElementStyle>
                                                                                         <Style TargetType="TextBlock">
                                                                                             <Setter Property="ToolTip" Value="{Binding AutoScanError}" />

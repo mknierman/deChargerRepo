@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:p="clr-namespace:MSViewer.Properties"
     Width="940"
-    Height="700"
+    Height="760"
     Title="Settings"
     ResizeMode="NoResize"
     WindowStartupLocation="CenterOwner">
@@ -296,10 +296,12 @@
                 <StackPanel Grid.Row="0">
                     <Grid Margin="0,0,0,4">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="230" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -413,6 +415,28 @@
                             Width="36"
                             HorizontalAlignment="Left"
                             VerticalAlignment="Center" />
+
+                        <Label
+                            Grid.Row="6"
+                            Content="Auto Scan min precursor mass (Da)"
+                            ToolTip="Skip Auto Scan when the precursor neutral mass is known and below this cutoff. Default 600 Da. Set 0 to search every known mass." />
+                        <TextBox
+                            Grid.Row="6"
+                            Grid.Column="1"
+                            Text="{Binding AutoScanMinPrecursorMass, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
+                            ToolTip="Default 600 Da. Precursors at or above this mass are searched."
+                            Height="22"
+                            Width="48"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center" />
+
+                        <CheckBox
+                            Grid.Row="7"
+                            Grid.ColumnSpan="2"
+                            Content="Skip +1 precursors"
+                            ToolTip="Skip Auto Scan when the precursor charge is known and equal to 1, regardless of mass. Unknown charge is still searched."
+                            IsChecked="{Binding AutoScanSkipCharge1, Mode=TwoWay, Source={x:Static p:Settings.Default}}"
+                            Margin="0,4,0,2" />
                     </Grid>
 
                     <Label Content="Centralized Protein Database:" />
