@@ -195,6 +195,14 @@ namespace MSViewer
         /// </summary>
         private bool _ticSelectRangeMode = false;
 
+        // Visifire zoom/select drags do not CaptureMouse, so a button-up outside the
+        // plot never reaches PlotAreaCanvas. Capture the plot canvas for the drag and
+        // release only after Visifire has finished its own MouseLeftButtonUp.
+        private bool _chromLeftDragActive = false;
+        private Chart _chromDragChart = null;
+        private Canvas _chromDragCanvas = null;
+        private Canvas _chromHookedCanvas = null;
+
         private bool monosfound = false;
 
         //List<FindSequenceTags.SequenceTag> currentTags = new List<FindSequenceTags.SequenceTag>();
@@ -391,6 +399,8 @@ namespace MSViewer
                 if (App.Log != null) App.Log.WriteEntry("Starting DeCharger", EventLogEntryType.Information);
 
                 InitializeComponent();
+
+                PreviewMouseLeftButtonUp += MainWindow_PreviewMouseLeftButtonUp;
 
                 HideAllViews();
 
@@ -4424,6 +4434,7 @@ namespace MSViewer
             //currentspectrumxaxisminvalue = Convert.ToDouble(e.XValue);
             // TIC Zoom mode (default): left-drag zooms. TIC Select-range / other chrom tabs: show range overlay.
             SelectingRange = ChromDragSelectsMs1Range(chart);
+            BeginChromLeftDragCapture(chart);
         }
 
         private void Chrom_MouseRightButtonDown(object sender, PlotAreaMouseButtonEventArgs e)
@@ -4446,10 +4457,17 @@ namespace MSViewer
             var plotArea = sender as PlotArea;
             var chart = plotArea != null ? plotArea.Tag as Chart : null;
             if (chart == null || chart.TrendLines == null || chart.TrendLines.Count < 3)
+            {
+                SelectingRange = false;
                 return;
+            }
 
             var selection = chart.TrendLines[2];
-            if (selection.StartValue == null && selection.EndValue == null) return;
+            if (selection.StartValue == null && selection.EndValue == null)
+            {
+                SelectingRange = false;
+                return;
+            }
 
             var pixelsSelected = 0d;
 
@@ -4505,6 +4523,9 @@ namespace MSViewer
             }
 
             SelectingRange = false;
+            // Capture is released from the plot-canvas MouseLeftButtonUp hook, which
+            // runs after Visifire finishes zooming. Releasing here would drop capture
+            // before Visifire sees button-up when the pointer is outside the plot.
         }
 
         /// <summary>
@@ -4594,6 +4615,178 @@ namespace MSViewer
             {
                 Debug.WriteLine("ChromAxis_OnZoom failed: " + ex);
             }
+        }
+
+        private Canvas GetChartPlotAreaCanvas(Chart chart)
+        {
+            if (chart == null || chart.PlotArea == null) return null;
+            try
+            {
+                var prop = chart.PlotArea.GetType().GetProperty("Visual", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                return prop != null ? prop.GetValue(chart.PlotArea, null) as Canvas : null;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("GetChartPlotAreaCanvas failed: " + ex);
+                return null;
+            }
+        }
+
+        private void SetVisifireZoomDragging(Chart chart, bool dragging)
+        {
+            if (chart == null) return;
+            try
+            {
+                var areaProp = typeof(Chart).GetProperty("ChartArea", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var area = areaProp != null ? areaProp.GetValue(chart, null) : null;
+                if (area == null) return;
+                var field = area.GetType().GetField("_zoomStart", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (field != null)
+                    field.SetValue(area, dragging);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SetVisifireZoomDragging failed: " + ex);
+            }
+        }
+
+        private void HideVisifireZoomRectangle(Chart chart)
+        {
+            if (chart == null) return;
+            try
+            {
+                var zoomRect = FindVisualChildByName<Border>(chart, "ZoomRectangle");
+                if (zoomRect != null)
+                    zoomRect.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("HideVisifireZoomRectangle failed: " + ex);
+            }
+        }
+
+        private void EnsureChromCanvasHooks(Chart chart)
+        {
+            var canvas = GetChartPlotAreaCanvas(chart);
+            if (canvas == null) return;
+
+            if (!ReferenceEquals(_chromHookedCanvas, canvas))
+            {
+                if (_chromHookedCanvas != null)
+                {
+                    _chromHookedCanvas.LostMouseCapture -= ChromCanvas_LostMouseCapture;
+                    _chromHookedCanvas.MouseLeftButtonUp -= ChromCanvas_MouseLeftButtonUp_ReleaseCapture;
+                    _chromHookedCanvas.MouseLeave -= ChromCanvas_MouseLeave_KeepZoomDrag;
+                }
+
+                canvas.LostMouseCapture -= ChromCanvas_LostMouseCapture;
+                canvas.LostMouseCapture += ChromCanvas_LostMouseCapture;
+                canvas.MouseLeftButtonUp -= ChromCanvas_MouseLeftButtonUp_ReleaseCapture;
+                canvas.MouseLeftButtonUp += ChromCanvas_MouseLeftButtonUp_ReleaseCapture;
+                canvas.MouseLeave -= ChromCanvas_MouseLeave_KeepZoomDrag;
+                canvas.MouseLeave += ChromCanvas_MouseLeave_KeepZoomDrag;
+                _chromHookedCanvas = canvas;
+            }
+
+            _chromDragCanvas = canvas;
+        }
+
+        private void BeginChromLeftDragCapture(Chart chart)
+        {
+            _chromDragChart = chart;
+            _chromLeftDragActive = true;
+            EnsureChromCanvasHooks(chart);
+
+            try
+            {
+                if (_chromDragCanvas != null)
+                    _chromDragCanvas.CaptureMouse();
+                else if (chart != null)
+                    Mouse.Capture(chart, CaptureMode.SubTree);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("BeginChromLeftDragCapture failed: " + ex);
+            }
+        }
+
+        private void ReleaseChromLeftDragCapture()
+        {
+            try
+            {
+                if (_chromDragCanvas != null && _chromDragCanvas.IsMouseCaptured)
+                    _chromDragCanvas.ReleaseMouseCapture();
+                else if (_chromDragChart != null && _chromDragChart.IsMouseCaptured)
+                    _chromDragChart.ReleaseMouseCapture();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("ReleaseChromLeftDragCapture failed: " + ex);
+            }
+        }
+
+        private void FinishChromLeftDrag(bool hideZoomRectangle)
+        {
+            var chart = _chromDragChart;
+            SelectingRange = false;
+
+            // Always collapse Visifire's zoom box after button-up. Mouse-up outside
+            // the plot can complete the zoom while leaving ZoomRectangle on screen.
+            SetVisifireZoomDragging(chart, false);
+            HideVisifireZoomRectangle(chart);
+
+            if (hideZoomRectangle)
+            {
+                if (chart != null && chart.TrendLines != null && chart.TrendLines.Count > 2)
+                    chart.TrendLines[2].Opacity = 0;
+            }
+
+            _chromLeftDragActive = false;
+            ReleaseChromLeftDragCapture();
+            _chromDragChart = null;
+            _chromDragCanvas = null;
+        }
+
+        private void ChromCanvas_MouseLeftButtonUp_ReleaseCapture(object sender, MouseButtonEventArgs e)
+        {
+            // Runs after Visifire PlotAreaCanvas_MouseLeftButtonUp because this hook is
+            // attached on first drag, after the chart visual exists.
+            if (!_chromLeftDragActive) return;
+            FinishChromLeftDrag(false);
+        }
+
+        private void ChromCanvas_MouseLeave_KeepZoomDrag(object sender, MouseEventArgs e)
+        {
+            // Visifire clears _zoomStart on MouseLeave and leaves the rectangle on screen.
+            // While we still own capture and the button is down, keep the zoom drag alive
+            // so the later button-up (possibly outside the plot) can finish the zoom.
+            if (!_chromLeftDragActive || Mouse.LeftButton != MouseButtonState.Pressed)
+                return;
+            if (_chromDragChart != null && _chromDragChart.ZoomingEnabled && !ChromDragSelectsMs1Range(_chromDragChart))
+                SetVisifireZoomDragging(_chromDragChart, true);
+        }
+
+        private void ChromCanvas_LostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (!_chromLeftDragActive) return;
+
+            // Capture was released after a completed button-up, or stolen mid-drag.
+            var hideLeftover = Mouse.LeftButton != MouseButtonState.Pressed;
+            FinishChromLeftDrag(hideLeftover);
+        }
+
+        private void MainWindow_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_chromLeftDragActive) return;
+
+            // Fallback when button-up never reaches the plot canvas: finish after the
+            // current input cycle so an in-plot Visifire zoom can still run first.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_chromLeftDragActive) return;
+                if (Mouse.LeftButton == MouseButtonState.Pressed) return;
+                FinishChromLeftDrag(true);
+            }), System.Windows.Threading.DispatcherPriority.Input);
         }
 
         private void zoomthespectrum(object sender, double axismaximum, double axisminimum)
@@ -6230,6 +6423,10 @@ namespace MSViewer
 
         private void ChromPlotArea_MouseLeave(object sender, MouseEventArgs e)
         {
+            // Keep range-select live while the plot canvas still owns capture.
+            if (_chromLeftDragActive && Mouse.LeftButton == MouseButtonState.Pressed)
+                return;
+
             // turn off the selection box when leaving the plot area
             //ShiftIsDown = false;
             //((sender as PlotArea).Tag as Chart).TrendLines[2].Opacity = 0;
