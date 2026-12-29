@@ -4733,10 +4733,13 @@ namespace MSViewer
             var chart = _chromDragChart;
             SelectingRange = false;
 
+            // Always collapse Visifire's zoom box after button-up. Mouse-up outside
+            // the plot can complete the zoom while leaving ZoomRectangle on screen.
+            SetVisifireZoomDragging(chart, false);
+            HideVisifireZoomRectangle(chart);
+
             if (hideZoomRectangle)
             {
-                SetVisifireZoomDragging(chart, false);
-                HideVisifireZoomRectangle(chart);
                 if (chart != null && chart.TrendLines != null && chart.TrendLines.Count > 2)
                     chart.TrendLines[2].Opacity = 0;
             }
