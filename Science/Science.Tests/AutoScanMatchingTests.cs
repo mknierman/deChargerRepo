@@ -96,9 +96,13 @@ namespace Science.Tests
             Assert.That(AutoScanStatus.NoTags, Is.EqualTo("No tags"));
             Assert.That(AutoScanStatus.Error, Is.EqualTo("ERR"));
             Assert.That(AutoScanStatus.Unsearched, Is.EqualTo("Unsearched"));
+            Assert.That(AutoScanStatus.BelowCutoff, Is.EqualTo("Below cutoff"));
+            Assert.That(AutoScanStatus.SkippedCharge1, Is.EqualTo("Skipped +1"));
             Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.Exact), Is.True);
             Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.Error), Is.False);
             Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.Unsearched), Is.False);
+            Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.BelowCutoff), Is.False);
+            Assert.That(AutoScanStatus.IsIdentified(AutoScanStatus.SkippedCharge1), Is.False);
 
             var error = new AutoScanHit
             {

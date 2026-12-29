@@ -26,6 +26,10 @@ namespace Science.Proteomics
 
         public const string Unsearched = "Unsearched";
 
+        public const string BelowCutoff = "Below cutoff";
+
+        public const string SkippedCharge1 = "Skipped +1";
+
         public static string ForHit(ProteinHit hit)
         {
             if (hit == null)

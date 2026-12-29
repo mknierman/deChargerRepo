@@ -181,20 +181,31 @@ namespace DeCharger.Cli
                     AutoMergePrecursorToleranceDa = GetDouble(options, "merge-mass", 0.5),
                     AutoMergeRetentionTimeWindowMin = GetDouble(options, "merge-rt", 5),
                     MaxThreads = GetInt(options, "threads", 0),
+                    MinPrecursorMass = GetDouble(options, "min-precursor-mass", PrecursorCutoff.DefaultMinPrecursorMassDa),
+                    SkipCharge1 = GetBool(options, "no-skip-charge1", false)
+                        ? false
+                        : GetBool(options, "skip-charge1", true),
                     Log = msg => Console.Error.WriteLine(msg)
                 });
                 if (hits.Count == 0)
                     Console.Error.WriteLine("No scans searched.");
+                var searched = 0;
+                var skipped = 0;
                 foreach (var hit in hits)
                 {
                     if (hit == null)
                         continue;
+                    if (PrecursorCutoff.IsSkipped(hit.Status))
+                        skipped++;
+                    else if (hit.Status != AutoScanStatus.Unsearched)
+                        searched++;
                     var line = (string.IsNullOrEmpty(hit.ScanNumbers) ? hit.Scan.ToString(CultureInfo.InvariantCulture) : hit.ScanNumbers)
                         + "\t" + (hit.Status ?? string.Empty);
                     if (!string.IsNullOrEmpty(hit.ErrorDetail))
                         line += "\t" + hit.ErrorDetail;
                     Console.Error.WriteLine(line);
                 }
+                Console.Error.WriteLine("Searched " + searched + "; skipped " + skipped + ".");
                 WriteResults(options, hits, DefaultResultsPath(input, ".json"));
                 return 0;
             }
@@ -508,7 +519,7 @@ namespace DeCharger.Cli
             Console.WriteLine("decharger tags   --input <file> --scan <n> [--ppm 5] [--activation hcd] [--parent-mass m] [--out tags.json]");
             Console.WriteLine("decharger tags   --ions ions.json [--ppm 5] [--activation etd] [--out tags.json]");
             Console.WriteLine("decharger search --tags tags.json --fasta db.fa [--blast] [--blast-dir dir] [--work-dir dir] [--out hits.json]");
-            Console.WriteLine("decharger run    --input run.mzML --fasta db.fa [--activation hcd] [--scan 171,173] [--blast] [--format json|tsv] [--tsv] [--precursor-from-product] [--auto-merge] [--merge-mass 0.5] [--merge-rt 5] [--threads n] [--out <input>_decharger_results.json]");
+            Console.WriteLine("decharger run    --input run.mzML --fasta db.fa [--activation hcd] [--scan 171,173] [--blast] [--format json|tsv] [--tsv] [--precursor-from-product] [--auto-merge] [--merge-mass 0.5] [--merge-rt 5] [--threads n] [--min-precursor-mass 600] [--skip-charge1] [--no-skip-charge1] [--out <input>_decharger_results.json]");
         }
     }
 }

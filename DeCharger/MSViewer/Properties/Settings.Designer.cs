@@ -1819,5 +1819,29 @@ U	306.0252""")]
                 this["AutoScanMaxThreads"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("600")]
+        public double AutoScanMinPrecursorMass {
+            get {
+                return ((double)(this["AutoScanMinPrecursorMass"]));
+            }
+            set {
+                this["AutoScanMinPrecursorMass"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool AutoScanSkipCharge1 {
+            get {
+                return ((bool)(this["AutoScanSkipCharge1"]));
+            }
+            set {
+                this["AutoScanSkipCharge1"] = value;
+            }
+        }
     }
 }

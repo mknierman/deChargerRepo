@@ -13756,6 +13756,8 @@ namespace MSViewer
             var autoMergingEnabled = Properties.Settings.Default.AutoMergingEnabled;
             var mergeMass = Properties.Settings.Default.AutoMergePrecursorToleranceDa;
             var mergeRt = Properties.Settings.Default.AutoMergeRetentionTimeWindowMin;
+            var minPrecursorMass = Properties.Settings.Default.AutoScanMinPrecursorMass;
+            var skipCharge1 = Properties.Settings.Default.AutoScanSkipCharge1;
 
             System.Threading.Tasks.Task.Factory.StartNew(
             () =>
@@ -13780,6 +13782,8 @@ namespace MSViewer
                             AutoMergingEnabled = autoMergingEnabled,
                             AutoMergePrecursorToleranceDa = mergeMass,
                             AutoMergeRetentionTimeWindowMin = mergeRt,
+                            MinPrecursorMass = minPrecursorMass,
+                            SkipCharge1 = skipCharge1,
                             MaxThreads = maxThreads,
                             CancellationToken = cToken,
                             Progress = (current, total, message) =>

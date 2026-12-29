@@ -76,6 +76,18 @@ namespace Science.Proteomics
 
         public double AutoMergeRetentionTimeWindowMin { get; set; }
 
+        /// <summary>
+        /// Skip Auto Scan when the precursor neutral mass is known and below this
+        /// cutoff in daltons. Default 600. Zero or negative turns the mass cutoff off.
+        /// </summary>
+        public double MinPrecursorMass { get; set; }
+
+        /// <summary>
+        /// Skip Auto Scan when the precursor charge is known and equal to 1,
+        /// regardless of mass. Default true. Unknown charge is still searched.
+        /// </summary>
+        public bool SkipCharge1 { get; set; }
+
         public AutoScanOptions()
         {
             Ppm = 5;
@@ -92,6 +104,8 @@ namespace Science.Proteomics
             AutoMergeRetentionTimeWindowMin = ScanAutoMerger.DefaultRetentionTimeWindowMin;
             CancellationToken = default(CancellationToken);
             MaxThreads = 0;
+            MinPrecursorMass = PrecursorCutoff.DefaultMinPrecursorMassDa;
+            SkipCharge1 = true;
         }
     }
 
@@ -290,8 +304,10 @@ namespace Science.Proteomics
                 return hits;
             }
 
-            Log(options, "Finished with " + hits.Count + " searched scan groups.");
-            ReportProgress(options, groups.Count, groups.Count, "Finished with " + hits.Count + " searched scan groups.");
+            var skipped = CountSkipped(hits);
+            var searched = CountSearched(hits) - skipped;
+            Log(options, "Finished with " + searched + " searched scan groups and " + skipped + " skipped.");
+            ReportProgress(options, groups.Count, groups.Count, "Finished with " + searched + " searched scan groups and " + skipped + " skipped.");
             return hits;
         }
 
@@ -308,6 +324,18 @@ namespace Science.Proteomics
             parent = RepresentativeParent(group);
             var row = BaseHit(parent, group);
             row.MatchTolerancePpm = options.Ppm > 0 ? options.Ppm : 10;
+
+            var skipStatus = PrecursorCutoff.SkipStatus(
+                parent.ParentMass,
+                ChargeForSkip(run, group, parent),
+                options.MinPrecursorMass,
+                options.SkipCharge1);
+            if (skipStatus != null)
+            {
+                row.Status = skipStatus;
+                return row;
+            }
+
             var ions = new List<Cluster>();
             var detectErrors = new List<string>();
             foreach (var member in group)
@@ -436,6 +464,33 @@ namespace Science.Proteomics
             }
         }
 
+        /// <summary>
+        /// Charge used for the +1 skip. Header or detected charge counts.
+        /// Assumed Charge State filling Z=1 with no precursor mass is treated as unknown
+        /// so those scans are still searched.
+        /// </summary>
+        static int? ChargeForSkip(MsRun run, List<SpectrumInfo> group, SpectrumInfo parent)
+        {
+            if (parent == null)
+                return null;
+            if (PrecursorCutoff.HasKnownCharge(parent.ParentZ) && PrecursorCutoff.HasKnownMass(parent.ParentMass))
+                return parent.ParentZ;
+            if (group != null)
+            {
+                foreach (var member in group)
+                {
+                    if (member == null)
+                        continue;
+                    var headerZ = run.ParentCharge(member.ScanNumber);
+                    if (PrecursorCutoff.HasKnownCharge(headerZ))
+                        return headerZ;
+                }
+            }
+            if (PrecursorCutoff.HasKnownMass(parent.ParentMass))
+                return parent.ParentZ;
+            return null;
+        }
+
         static SpectrumInfo RepresentativeParent(List<SpectrumInfo> group)
         {
             if (group == null || group.Count == 0)
@@ -469,6 +524,17 @@ namespace Science.Proteomics
             foreach (var hit in hits)
             {
                 if (hit != null && hit.Status != AutoScanStatus.Unsearched)
+                    count++;
+            }
+            return count;
+        }
+
+        static int CountSkipped(List<AutoScanHit> hits)
+        {
+            var count = 0;
+            foreach (var hit in hits)
+            {
+                if (hit != null && PrecursorCutoff.IsSkipped(hit.Status))
                     count++;
             }
             return count;

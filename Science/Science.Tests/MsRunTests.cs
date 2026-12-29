@@ -44,6 +44,8 @@ namespace Science.Tests
             Assert.That(options.PrecursorFromProduct, Is.True);
             Assert.That(options.StartScan, Is.EqualTo(-1));
             Assert.That(options.EndScan, Is.EqualTo(-1));
+            Assert.That(options.MinPrecursorMass, Is.EqualTo(600));
+            Assert.That(options.SkipCharge1, Is.True);
         }
 
         [Test]
