@@ -128,17 +128,45 @@ namespace MSViewer
             var matchedTag = ProteinSearch.FindMatchingTag(result.AllsqsTags, tag);
             if (matchedTag != null)
                 result.AnchorTag = matchedTag;
-            var spec = new SpectrumInfo
+            var scanLabel = result.ScanNumbers;
+            var addedScan = false;
+            if (!string.IsNullOrEmpty(scanLabel))
             {
-                ScanNumber = hit.Scan,
-                RetentionTime = hit.RetentionTime,
-                Activation = hit.Activation
-            };
-            if (hit.ParentMass.HasValue)
-                spec.ParentMass = hit.ParentMass;
-            if (hit.ParentZ.HasValue)
-                spec.ParentZ = hit.ParentZ;
-            result.allspectrums.Add(spec);
+                foreach (var part in scanLabel.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int scanNumber;
+                    if (!int.TryParse(part.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out scanNumber) || scanNumber <= 0)
+                        continue;
+                    if (result.allspectrums.Any(s => s != null && s.ScanNumber == scanNumber))
+                        continue;
+                    var member = new SpectrumInfo { ScanNumber = scanNumber };
+                    if (scanNumber == hit.Scan)
+                    {
+                        member.RetentionTime = hit.RetentionTime;
+                        member.Activation = hit.Activation;
+                        if (hit.ParentMass.HasValue)
+                            member.ParentMass = hit.ParentMass;
+                        if (hit.ParentZ.HasValue)
+                            member.ParentZ = hit.ParentZ;
+                    }
+                    result.allspectrums.Add(member);
+                    addedScan = true;
+                }
+            }
+            if (!addedScan)
+            {
+                var spec = new SpectrumInfo
+                {
+                    ScanNumber = hit.Scan,
+                    RetentionTime = hit.RetentionTime,
+                    Activation = hit.Activation
+                };
+                if (hit.ParentMass.HasValue)
+                    spec.ParentMass = hit.ParentMass;
+                if (hit.ParentZ.HasValue)
+                    spec.ParentZ = hit.ParentZ;
+                result.allspectrums.Add(spec);
+            }
             if (identified)
                 result.MapTagToProtein();
             return result;
