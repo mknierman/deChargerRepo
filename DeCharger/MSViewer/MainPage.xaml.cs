@@ -15391,6 +15391,10 @@ namespace MSViewer
             btnShowBions.Content = cz ? "Show C ions" : "Show B ions";
             btnShowYions.Content = cz ? "Show Z\u2022 ions" : "Show Y ions";
             yaxisErrorPlot.Title = cz ? "C/Z\u2022 Ion position" : "B/YIon position";
+            BIonsPPM.LegendText = cz ? "C ions PPM" : "BIonsPPM";
+            YIonsPPM.LegendText = cz ? "Z\u2022 ions PPM" : "YIonsPPM";
+            BIonsAMU.LegendText = cz ? "C ions AMU" : "BIonsAMU";
+            YIonsAMU.LegendText = cz ? "Z\u2022 ions AMU" : "YIonsAMU";
         }
 
         private void DisplayandHideBYCZIonTable(DataGrid dtgrid, string activationtype)
