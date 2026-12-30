@@ -70,7 +70,8 @@ namespace MassSpectrometry
                 MonoMZ = MonoMZ,
                 Score = Score,
                 Intensity = Intensity,
-                Activation = Activation
+                Activation = Activation,
+                IsoPattern = new double[0]
             };
         }
     }
