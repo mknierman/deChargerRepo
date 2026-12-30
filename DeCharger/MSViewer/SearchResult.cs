@@ -688,7 +688,12 @@ namespace MSViewer
         {
             get
             {
-                if (LastCuration != null) return LastCuration.Delta;
+                var curation = LastCuration;
+                if (curation != null)
+                {
+                    // Workspaces saved before Curation.ParentMass was filled in store 0 there.
+                    return curation.ParentMass > 0 ? curation.Delta : Curation.CalculateDelta(curation.ValidatedSequence, ParentMass);
+                }
 
                 return Math.Abs(this.ParentMass - Mass);  //  spec.ParentIon.MonoMass - aHit.Protein.Mass),
             }
@@ -2395,8 +2400,17 @@ namespace MSViewer
         {
             get
             {
-                return ParentMass - (CalculateBYCZIons.sequencelengthwithmodifications(ValidatedSequence) + Molecules.Water);
+                return CalculateDelta(ValidatedSequence, ParentMass);
             }
+        }
+
+        /// <summary>
+        /// Theoretical minus experimental mass, with the same sign and rounding as the Validate tab.
+        /// </summary>
+        public static double CalculateDelta(string validatedSequence, double experimentalMass)
+        {
+            var theoreticalMass = Math.Round(CalculateBYCZIons.sequencelengthwithmodifications(validatedSequence ?? string.Empty) + Molecules.Water, 5);
+            return theoreticalMass - Math.Round(experimentalMass, 4);
         }
 
         public double ParentMass { get; set; }

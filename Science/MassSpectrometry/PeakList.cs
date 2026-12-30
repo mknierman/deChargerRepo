@@ -909,13 +909,14 @@ namespace SignalProcessing
                 {
                     return _isoPattern;
                 }
-                else if (_xmlisoPattern != string.Empty)
+                else if (!string.IsNullOrEmpty(_xmlisoPattern))
                 {
-                    return GetDoubles(Convert.FromBase64String(XMLisoPattern));
+                    return GetDoubles(Convert.FromBase64String(_xmlisoPattern));
                 }
                 else
                 {
-                    return _isoPattern;
+                    // Clusters without a fitted pattern, including ones read from XML with no pattern.
+                    return new double[0];
                 }
             }
             set
@@ -931,7 +932,7 @@ namespace SignalProcessing
         {
             get
             {
-                if (_xmlisoPattern != string.Empty)
+                if (!string.IsNullOrEmpty(_xmlisoPattern))
                 {
                     return _xmlisoPattern;
                 }
@@ -942,7 +943,7 @@ namespace SignalProcessing
             }
             set
             {
-                _xmlisoPattern = value;
+                _xmlisoPattern = string.IsNullOrWhiteSpace(value) ? string.Empty : value;
             }
         }
 
@@ -953,6 +954,7 @@ namespace SignalProcessing
         /// <returns></returns>
         public byte[] GetBytes(double[] values)
         {
+            if (values == null) return new byte[0];
             return values.SelectMany(value => BitConverter.GetBytes(value)).ToArray();
         }
 
@@ -963,6 +965,7 @@ namespace SignalProcessing
         /// <returns></returns>
         public double[] GetDoubles(byte[] bytes)
         {
+            if (bytes == null) return new double[0];
             return Enumerable.Range(0, bytes.Length / sizeof(double))
                 .Select(offset => BitConverter.ToDouble(bytes, offset * sizeof(double)))
                 .ToArray();

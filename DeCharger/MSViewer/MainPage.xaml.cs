@@ -17705,6 +17705,39 @@ namespace MSViewer
             return true;
         }
 
+        /// <summary>
+        /// Sequence the Validate tab proposes for an Auto Scan hit, including any modifications it assigns.
+        /// </summary>
+        private static string BuildAutoScanValidateSequence(SearchResult searchResult, out Dictionary<double, double> crntmnmonomasses, out List<PossibleModSequences.PossibleMods> psdms)
+        {
+            crntmnmonomasses = new Dictionary<double, double>();
+            if (searchResult.CurntIons != null)
+            {
+                foreach (var crnt in searchResult.CurntIons)
+                {
+                    if (crnt == null)
+                        continue;
+                    if (!crntmnmonomasses.ContainsKey(crnt.MonoMass))
+                        crntmnmonomasses.Add(crnt.MonoMass, crnt.Intensity);
+                }
+            }
+
+            psdms = new List<PossibleModSequences.PossibleMods>();
+            string sequenceText;
+            try
+            {
+                sequenceText = PossibleModSequences.ValidateProteinSequence(searchResult, AminoAcidHelpers.AminoAcids, searchResult.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, false, AutoScanActivation(searchResult, "CID"));
+            }
+            catch
+            {
+                sequenceText = string.Empty;
+            }
+
+            if (string.IsNullOrEmpty(sequenceText))
+                sequenceText = ConstructAutoScanValidateSequence(searchResult);
+            return sequenceText;
+        }
+
         private static string ConstructAutoScanValidateSequence(SearchResult searchResult)
         {
             if (searchResult == null)
@@ -17869,31 +17902,9 @@ namespace MSViewer
 
                 try
                 {
-                    Dictionary<double, double> crntmnmonomasses = new Dictionary<double, double>();
-                    if (searchResult.CurntIons != null)
-                    {
-                        foreach (var crnt in searchResult.CurntIons)
-                        {
-                            if (crnt == null)
-                                continue;
-                            if (!crntmnmonomasses.ContainsKey(crnt.MonoMass))
-                                crntmnmonomasses.Add(crnt.MonoMass, crnt.Intensity);
-                        }
-                    }
-
-                    List<PossibleModSequences.PossibleMods> psdms = new List<PossibleModSequences.PossibleMods>();
-                    string SequenceText = string.Empty;
-                    try
-                    {
-                        SequenceText = PossibleModSequences.ValidateProteinSequence(searchResult, AminoAcidHelpers.AminoAcids, searchResult.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, false, AutoScanActivation(searchResult, "CID"));
-                    }
-                    catch
-                    {
-                        SequenceText = string.Empty;
-                    }
-
-                    if (string.IsNullOrEmpty(SequenceText))
-                        SequenceText = ConstructAutoScanValidateSequence(searchResult);
+                    List<PossibleModSequences.PossibleMods> psdms;
+                    Dictionary<double, double> crntmnmonomasses;
+                    string SequenceText = BuildAutoScanValidateSequence(searchResult, out crntmnmonomasses, out psdms);
 
                     txtbxValidateTabAccession.Text = searchResult.Accession ?? string.Empty;
                     lblExperimentalMass.Text = Convert.ToString(Math.Round(searchResult.ParentMass, 4));
@@ -18501,7 +18512,7 @@ namespace MSViewer
             }
         }
 
-        private void AddConfirmation(SearchResult resultToConfirm, string sequenceWithMods = null, bool fromautoscan = false)
+        private void AddConfirmation(SearchResult resultToConfirm, string sequenceWithMods = null, bool fromautoscan = false, double experimentalMass = 0)
         {
             //if (App.Log != null && Properties.Settings.Default.DebugLoggingEnabled) App.Log.WriteEntry("Executing Method " + System.Reflection.MethodBase.GetCurrentMethod().Name, EventLogEntryType.Information);
 
@@ -18530,10 +18541,18 @@ namespace MSViewer
 
                     string[] scnnmbs = resultToConfirm.ScanNumbers.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
 
-                    crntmnmonomasses = FindCrntMonos(resultToConfirm);
-
                     List<PossibleModSequences.PossibleMods> psdms = new List<PossibleModSequences.PossibleMods>();
-                    string SequenceText = PossibleModSequences.ValidateProteinSequence(resultToConfirm, AminoAcidHelpers.AminoAcids, resultToConfirm.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, fromautoscan, AutoScanActivation(resultToConfirm, "CID"));
+                    string SequenceText;
+                    if (fromautoscan)
+                    {
+                        // Confirm the same sequence, with modifications, that Validate would show for this hit.
+                        SequenceText = BuildAutoScanValidateSequence(resultToConfirm, out crntmnmonomasses, out psdms);
+                    }
+                    else
+                    {
+                        crntmnmonomasses = FindCrntMonos(resultToConfirm);
+                        SequenceText = PossibleModSequences.ValidateProteinSequence(resultToConfirm, AminoAcidHelpers.AminoAcids, resultToConfirm.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, false, AutoScanActivation(resultToConfirm, "CID"));
+                    }
 
                     //resultToConfirm.DeltaMass = resultToConfirm.ParentMass - Math.Round(CalculateBYCZIons.sequencelengthwithmodifications(SequenceText) + Molecules.Water, 5);
 
@@ -18585,9 +18604,9 @@ namespace MSViewer
                     IsValid = true,
                     ValidatedSequence = sequenceWithMods ?? resultToConfirm.ValidatedSequence, //.Sequence, // txtValidateSequenceWithSpectrum.Text,
                     Accession = resultToConfirm.Accession,  // start with the AutoScan values, but keep separate to allow editing
-                    Description = resultToConfirm.Description
+                    Description = resultToConfirm.Description,
+                    ParentMass = experimentalMass > 0 ? experimentalMass : resultToConfirm.ParentMass
                     //BandYIonPercent = 0,
-                    //ParentMass = 0
                 });
             }
             catch (Exception ex)
@@ -18717,7 +18736,12 @@ namespace MSViewer
                         if (messageboxresult == MessageBoxResult.No) return;  // do nothing!
                     }
 
-                    AddConfirmation(theSearchResult, txtValidateSequenceWithSpectrum.Text);
+                    // Read the mass Validate is showing before AddConfirmation overwrites the label.
+                    double experimentalMass;
+                    if (!double.TryParse(lblExperimentalMass.Text, out experimentalMass))
+                        experimentalMass = 0;
+
+                    AddConfirmation(theSearchResult, txtValidateSequenceWithSpectrum.Text, false, experimentalMass);
                 }
         }
 
@@ -18775,6 +18799,7 @@ namespace MSViewer
                     ValidatedSequence = resultToConfirm.Sequence, // txtValidateSequenceWithSpectrum.Text,
                     Accession = resultToConfirm.Accession,  // start with the AutoScan values, but keep separate to allow editing
                     Description = resultToConfirm.Description,
+                    ParentMass = resultToConfirm.ParentMass,
                 });
 
                 DechargerVM.ConfirmedSequencesView.Refresh();  // this is cheating, it should be handled by a property changed notification
