@@ -1656,7 +1656,7 @@ dHex(2)Hex(4)HexNAc(5)	dHex(2) Hex(4) HexNAc(5)	1955.723975</Value>
     <Setting Name="MassTolerancePPMBasedonFileType" Type="System.Collections.Specialized.StringCollection" Scope="User">
       <Value Profile="(Default)">&lt;?xml version="1.0" encoding="utf-16"?&gt;
 &lt;ArrayOfString xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"&gt;
-  &lt;string&gt;10&lt;/string&gt;
+  &lt;string&gt;15&lt;/string&gt;
   &lt;string&gt;5&lt;/string&gt;
 &lt;/ArrayOfString&gt;</Value>
     </Setting>

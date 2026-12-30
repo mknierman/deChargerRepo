@@ -155,6 +155,8 @@ namespace DeCharger.Cli
             var fastaPath = Require(options, "fasta");
             var fasta = FastaReader.Read(fastaPath);
             var ppm = GetDouble(options, "ppm", 5);
+            var activation = ParseActivation(options, "activation");
+            var activationFilter = ParseActivation(options, "activation-filter");
             var useBlast = GetBool(options, "no-blast", false) ? false : GetBool(options, "blast", true);
             var matchListPath = GetString(options, "match-list", null);
             var matchListText = matchListPath != null ? File.ReadAllText(matchListPath) : null;
@@ -170,7 +172,8 @@ namespace DeCharger.Cli
                     MinTagLength = GetInt(options, "min-tag-length", 4),
                     IncludeDipeptides = includeDipeptides,
                     UseBlast = useBlast,
-                    Activation = ActivationParser.Parse(GetString(options, "activation", null)),
+                    Activation = activation,
+                    ActivationFilter = activationFilter,
                     MassLookup = ResidueMassTable.ParseMatchList(matchListText, includeDipeptides),
                     Blast = useBlast ? BlastFromCli(options) : null,
                     ScanNumbers = ParseScanNumbers(options),
@@ -209,6 +212,17 @@ namespace DeCharger.Cli
                 WriteResults(options, hits, DefaultResultsPath(input, ".json"));
                 return 0;
             }
+        }
+
+        static Activation ParseActivation(Dictionary<string, string> options, string key)
+        {
+            var text = GetString(options, key, null);
+            if (text == null)
+                return Activation.Unknown;
+            Activation activation;
+            if (!ActivationParser.TryParse(text, out activation))
+                throw new ArgumentException("Unknown --" + key + " value '" + text + "'. Use CID, HCD, ETD, ECD, or UVPD.");
+            return activation;
         }
 
         static BlastOptions BlastFromCli(Dictionary<string, string> options)
@@ -329,7 +343,9 @@ namespace DeCharger.Cli
             }
             else
             {
-                text = JsonConvert.SerializeObject(payload, Formatting.Indented);
+                var settings = new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore };
+                settings.Converters.Add(new ClusterJsonConverter());
+                text = JsonConvert.SerializeObject(payload, Formatting.Indented, settings);
             }
 
             if (string.IsNullOrWhiteSpace(output))
@@ -342,10 +358,35 @@ namespace DeCharger.Cli
             Console.Error.WriteLine("Wrote " + Path.GetFullPath(output));
         }
 
+        /// <summary>
+        /// Writes detected ions as DetectedIon records. Raw Cluster objects have
+        /// parent back-references and getters that throw when serialized.
+        /// </summary>
+        sealed class ClusterJsonConverter : JsonConverter
+        {
+            public override bool CanRead { get { return false; } }
+
+            public override bool CanConvert(Type objectType)
+            {
+                return typeof(Cluster).IsAssignableFrom(objectType);
+            }
+
+            public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+            {
+                var ion = DetectedIon.FromCluster((Cluster)value, 0);
+                serializer.Serialize(writer, new { ion.MonoMass, ion.MonoMZ, ion.Z, ion.Score, ion.Intensity });
+            }
+
+            public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
+            {
+                throw new NotSupportedException();
+            }
+        }
+
         static string FormatHitsTsv(IEnumerable<AutoScanHit> hits)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("Scan\tScanNumbers\tStatus\tErrorDetail\tParentMass\tParentZ\tRetentionTime\tActivation\tTag\tAccession\tDescription\tSequence\tExpectValue\tAlignmentLength\tSubjectStart\tSubjectEnd\tCoveredSequence\tPeptideStart\tPeptideEnd\tDeltaMass");
+            sb.AppendLine("Scan\tScanNumbers\tStatus\tErrorDetail\tParentMass\tParentZ\tRetentionTime\tActivation\tTag\tAccession\tDescription\tSequence\tExpectValue\tAlignmentLength\tSubjectStart\tSubjectEnd\tCoveredSequence\tPeptideStart\tPeptideEnd\tDeltaMass\tNTermDeltaMass\tCTermDeltaMass");
             if (hits == null)
                 return sb.ToString();
 
@@ -392,6 +433,10 @@ namespace DeCharger.Cli
                 sb.Append(hit.PeptideEnd.ToString(CultureInfo.InvariantCulture));
                 sb.Append('\t');
                 sb.Append(FormatOptional(hit.DeltaMass));
+                sb.Append('\t');
+                sb.Append(FormatOptional(hit.NTermDeltaMass));
+                sb.Append('\t');
+                sb.Append(FormatOptional(hit.CTermDeltaMass));
                 sb.AppendLine();
             }
             return sb.ToString();
@@ -519,7 +564,8 @@ namespace DeCharger.Cli
             Console.WriteLine("decharger tags   --input <file> --scan <n> [--ppm 5] [--activation hcd] [--parent-mass m] [--out tags.json]");
             Console.WriteLine("decharger tags   --ions ions.json [--ppm 5] [--activation etd] [--out tags.json]");
             Console.WriteLine("decharger search --tags tags.json --fasta db.fa [--blast] [--blast-dir dir] [--work-dir dir] [--out hits.json]");
-            Console.WriteLine("decharger run    --input run.mzML --fasta db.fa [--activation hcd] [--scan 171,173] [--blast] [--format json|tsv] [--tsv] [--precursor-from-product] [--auto-merge] [--merge-mass 0.5] [--merge-rt 5] [--threads n] [--min-precursor-mass 600] [--skip-charge1] [--no-skip-charge1] [--out <input>_decharger_results.json]");
+            Console.WriteLine("decharger run    --input run.mzML --fasta db.fa [--activation ecd] [--activation-filter cid] [--scan 171,173] [--blast] [--format json|tsv] [--tsv] [--precursor-from-product] [--auto-merge] [--merge-mass 0.5] [--merge-rt 5] [--threads n] [--min-precursor-mass 600] [--skip-charge1] [--no-skip-charge1] [--out <input>_decharger_results.json]");
+            Console.WriteLine("  --activation replaces each scan's recorded activation; --activation-filter keeps only scans recorded with that activation.");
         }
     }
 }

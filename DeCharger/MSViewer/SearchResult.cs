@@ -115,7 +115,10 @@ namespace MSViewer
                 MatchTolerancePpm = hit.MatchTolerancePpm > 0 ? hit.MatchTolerancePpm : 10,
                 FittedPeptideStart = hit.PeptideStart,
                 FittedPeptideEnd = hit.PeptideEnd,
-                ParentFitFailed = hit.ParentFitFailed
+                ParentFitFailed = hit.ParentFitFailed,
+                ActivationType = hit.Activation,
+                NTermDeltaMass = hit.NTermDeltaMass,
+                CTermDeltaMass = hit.CTermDeltaMass
             };
             if (hit.ParentFitFailed && string.IsNullOrEmpty(result.AutoScanError))
                 result.AutoScanError = "Parent mass fit failed.";
@@ -495,7 +498,7 @@ namespace MSViewer
                         }
 
                         ///To do: Get the activation type populated here.
-                        var bandyions = CalculateBYCZIons.CalculateBYCZIon(ValidatedSequence, allmonomass, ParentMass, string.Empty, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids, true, currentmonomass);
+                        var bandyions = CalculateBYCZIons.CalculateBYCZIon(ValidatedSequence, allmonomass, ParentMass, ActivationType ?? string.Empty, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids, true, currentmonomass);
                         List<double> bandyionerrorsppm = bandyions.Where(a => a.bionerror != 100).Select(a => a.bionPPM).ToList();
                         bandyionerrorsppm.AddRange(bandyions.Where(a => a.yionerror != 100).Select(a => a.yionPPM).ToList());
 
@@ -580,6 +583,10 @@ namespace MSViewer
         public int FittedPeptideStart { get; set; }
 
         public int FittedPeptideEnd { get; set; }
+
+        public double? NTermDeltaMass { get; set; }
+
+        public double? CTermDeltaMass { get; set; }
 
         public bool ParentFitFailed { get; set; }
 
@@ -1539,9 +1546,9 @@ namespace MSViewer
                         var ppm = MatchTolerancePpm > 0 ? MatchTolerancePpm : 10;
                         PeptideRegion region = null;
                         if (ionEnd > ionStart)
-                            region = TagProteinFitter.Fit(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ionStart, ionEnd, IsReverseMatch, ppm);
+                            region = TagProteinFitter.Fit(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ionStart, ionEnd, IsReverseMatch, ppm, ActivationParser.Parse(ActivationType));
                         if (region == null)
-                            region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ppm, ionStart, ionEnd, IsReverseMatch);
+                            region = ParentMassMapper.Find(Sequence, BlastTagStart, BlastTagEnd, ParentMass, ppm, ionStart, ionEnd, IsReverseMatch, ActivationParser.Parse(ActivationType));
                         if (region != null && region.End >= region.Start)
                         {
                             peptideStart = Math.Max(0, region.Start - 1);

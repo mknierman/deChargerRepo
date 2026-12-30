@@ -7175,9 +7175,10 @@ namespace MSViewer
                         }
                     }
 
-                    var allbandyions = CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text, CurrentMonos.Select(a => a.XValue).ToList(), ParentMass, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids, false, crntmnmonomasses);
+                    var allbandyions = CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text, CurrentMonos.Select(a => a.XValue).ToList(), ParentMass, ValidateActivation(CurrentSpectrum.Activation), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids, false, crntmnmonomasses);
 
                     dtgridBandYIons.ItemsSource = allbandyions;
+                    ApplyIonSeriesLabels(allbandyions);
 
                     //dtgridBandYIons.ItemsSource = CalculateBandYIons.CalculateBandYIon(txtValidateSequenceWithSpectrum.Text, CurrentMonos.Select(a => a.XValue).ToList(), ParentMass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3, false, crntmnmonomasses);
 
@@ -7188,7 +7189,9 @@ namespace MSViewer
                     double bions_percent = Math.Round(((double)allbandyions.Where(a => a.bioncolor).Count() / allbandyions.Count) * 100, 2);
                     double yions_percent = Math.Round(((double)allbandyions.Where(a => a.yioncolor).Count() / allbandyions.Count) * 100, 2);
 
-                    lblbandyionspercent.Content = "Coverage = " + bandyions_percent + "%    B Ions = " + bions_percent + "%    Y Ions = " + yions_percent + "%";
+                    lblbandyionspercent.Content = IsCzSeries(allbandyions)
+                        ? "Coverage = " + bandyions_percent + "%    C Ions = " + bions_percent + "%    Z\u2022 Ions = " + yions_percent + "%"
+                        : "Coverage = " + bandyions_percent + "%    B Ions = " + bions_percent + "%    Y Ions = " + yions_percent + "%";
                     lblbandyionpercentagehidden.Content = bandyions_percent;
                 }
 
@@ -15130,7 +15133,7 @@ namespace MSViewer
             {
                 if (dtgrdSearchSequence.SelectedItem is SearchResult && (SearchResult)dtgrdSearchSequence.SelectedItem != null && ((SearchResult)dtgrdSearchSequence.SelectedItem).CoveredSequence != null && ((SearchResult)dtgrdSearchSequence.SelectedItem).CoveredSequence != "")
                 {
-                    fromautoscantab = false;
+                    fromautoscantab = false; autoScanValidateActivationResult = null;
                     Dictionary<double, double> crntmnmonomasses = new Dictionary<double, double>();
                     for (int i = 0; i < CurrentMonoMasses.Count; i++)
                     {
@@ -15272,7 +15275,7 @@ namespace MSViewer
             monomasses = monomasses.OrderBy(a => a).ToList();
 
             //var allbandyions = CalculateCandZIons.CalculateCandZIon(SequenceText, monomasses, mass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3);
-            var allbandyions = CalculateBYCZIons.CalculateBYCZIon(SequenceText, monomasses, mass, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
+            var allbandyions = CalculateBYCZIons.CalculateBYCZIon(SequenceText, monomasses, mass, ValidateActivation(CurrentSpectrum.Activation), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
 
             double bandhionscount = allbandyions.Where(a => a.yioncolor || a.bioncolor).Count();
             //double bandhionscount = allbandyions.Where(a => a.yioncolor || a.bioncolor).Count();
@@ -15301,7 +15304,8 @@ namespace MSViewer
                 dtgridBandYIons.ItemsSource = allbandyions;
                 CIonsPPM.Visibility = Visibility.Collapsed;
                 CIonsAMU.Visibility = Visibility.Collapsed;
-                DisplayandHideBYCZIonTable(dtgridBandYIons, DechargerVM.ActivationType);  ///Hides the individual Columns based on activation type. Find a better way of doing it using XAML.(Tried but couldn't).
+                DisplayandHideBYCZIonTable(dtgridBandYIons, ValidateActivation(DechargerVM.ActivationType));
+                ApplyIonSeriesLabels(allbandyions);  ///Hides the individual Columns based on activation type. Find a better way of doing it using XAML.(Tried but couldn't).
                 //dtgridBandYIons.Columns.Where(a => a.Header.ToString() == "b-H2O").First().Visibility = Visibility.Collapsed;
 
                 BIonsAMU.DataPoints.Clear();
@@ -15328,7 +15332,9 @@ namespace MSViewer
                 });
                 lblTheoreticalMass.Content = Math.Round(CalculateBYCZIons.sequencelengthwithmodifications(txtValidateSequenceWithSpectrum.Text) + Molecules.Water, 5);
                 CalculateDeltaMass();
-                lblbandyionspercent.Content = "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
+                lblbandyionspercent.Content = IsCzSeries(allbandyions)
+                    ? "Coverage Percent = " + bandyions_percent + "  C ions Percent = " + bions_percent + "   Z\u2022 ions Percent = " + yions_percent
+                    : "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
                 lblbandyionpercentagehidden.Content = bandyions_percent;
             }));
         }
@@ -15336,13 +15342,72 @@ namespace MSViewer
         /// <summary>
         /// Display or hide the columns in the datagrid based
         /// </summary>
+        private bool czSeriesShown;
+        private readonly Dictionary<DataGridColumn, string> ionSeriesHeaders = new Dictionary<DataGridColumn, string>();
+
+        private static bool IsCzSeries(List<CalculateBYCZIons.BYCZIons> ions)
+        {
+            return ions != null && ions.Count > 0 && ions[0].IsCzSeries;
+        }
+
+        private void ApplyIonSeriesLabels(List<CalculateBYCZIons.BYCZIons> ions)
+        {
+            if (ions == null || ions.Count == 0)
+                return;
+            var cz = IsCzSeries(ions);
+            Dispatcher.Invoke((Action)(() =>
+            {
+                if (cz != czSeriesShown)
+                    DisplayandHideBYCZIonTable(dtgridBandYIons, cz ? "ECD" : "CID");
+            }));
+        }
+
+        private void SetIonSeriesHeaders(DataGrid dtgrid, bool cz)
+        {
+            if (cz == czSeriesShown)
+                return;
+            czSeriesShown = cz;
+            foreach (var column in dtgrid.Columns)
+            {
+                string header;
+                if (!ionSeriesHeaders.TryGetValue(column, out header))
+                {
+                    header = Convert.ToString(column.Header);
+                    ionSeriesHeaders[column] = header;
+                }
+                switch (header)
+                {
+                    case "b Ions": column.Header = cz ? "c Ions" : header; break;
+                    case "bIon #": column.Header = cz ? "cIon #" : header; break;
+                    case "yIon #": column.Header = cz ? "zIon #" : header; break;
+                    case "y Ions": column.Header = cz ? "z\u2022 Ions" : header; break;
+                    case "b-H2O":
+                    case "y-H2O":
+                    case "y-NH3":
+                        if (cz) column.Visibility = Visibility.Collapsed;
+                        break;
+                }
+            }
+            btnShowBions.Content = cz ? "Show C ions" : "Show B ions";
+            btnShowYions.Content = cz ? "Show Z\u2022 ions" : "Show Y ions";
+            yaxisErrorPlot.Title = cz ? "C/Z\u2022 Ion position" : "B/YIon position";
+        }
+
         private void DisplayandHideBYCZIonTable(DataGrid dtgrid, string activationtype)
         {
             Dispatcher.Invoke((Action)(() =>
             {
+                SetIonSeriesHeaders(dtgrid, false);
                 DisplayAllColumns(dtgrid); ///Initially display and columns, only hide what is not necessary
                 HideBYCZErrors();
-                if (DechargerVM.ActivationType != null)
+                if (CalculateBYCZIons.UsesCzIons(activationtype))
+                {
+                    // c and z radical ions fill the primary series for ECD and ETD.
+                    DisplayBYErrors();
+                    HideCZIonColumns(dtgrid);
+                    SetIonSeriesHeaders(dtgrid, true);
+                }
+                else if (activationtype != null && DechargerVM.ActivationType != null)
                 {
                     if (activationtype.Contains("HCD"))
                     {
@@ -15552,7 +15617,7 @@ namespace MSViewer
                     prntms = ParentMass;
                 }
 
-                var allbandyions = sequence == null ? CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text + "[-" + Molecules.Water + "]", monomasses, prntms, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids) : CalculateBYCZIons.CalculateBYCZIon(sequence, monomasses, prntms, DechargerVM.ActivationType, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);/// CalculateBandYIons.CalculateBandYIon(sequence, monomasses, ParentMass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3);
+                var allbandyions = sequence == null ? CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text + "[-" + Molecules.Water + "]", monomasses, prntms, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids) : CalculateBYCZIons.CalculateBYCZIon(sequence, monomasses, prntms, ValidateActivation(DechargerVM.ActivationType), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);/// CalculateBandYIons.CalculateBandYIon(sequence, monomasses, ParentMass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3);
 
                 double bandhionscount = allbandyions.Where(a => a.yioncolor || a.bioncolor).Count();
 
@@ -15568,7 +15633,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorbright[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                         });
                     }
 
@@ -15579,7 +15644,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorlite[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                         });
                     }
 
@@ -15598,7 +15663,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorbright[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                         });
                     }
 
@@ -15609,7 +15674,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorlite[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                         });
                     }
                     ShowYIonsFaint(yioncolorslite);
@@ -15636,7 +15701,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorbright[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                         });
                     }
 
@@ -15648,7 +15713,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorbright[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                         });
                     }
 
@@ -15660,7 +15725,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorlite[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                         });
                     }
 
@@ -15672,7 +15737,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorlite[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                         });
                     }
 
@@ -15689,6 +15754,7 @@ namespace MSViewer
                 {
                     dtgridBandYIons.ItemsSource = null;
                     dtgridBandYIons.ItemsSource = allbandyions;
+                    ApplyIonSeriesLabels(allbandyions);
                     BIonsAMU.DataPoints.Clear();
                     YIonsAMU.DataPoints.Clear();
                     BIonsPPM.DataPoints.Clear();
@@ -15700,7 +15766,9 @@ namespace MSViewer
                         YValue = allbandyions.Count + 1
                     });
 
-                    lblbandyionspercent.Content = "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
+                    lblbandyionspercent.Content = IsCzSeries(allbandyions)
+                    ? "Coverage Percent = " + bandyions_percent + "  C ions Percent = " + bions_percent + "   Z\u2022 ions Percent = " + yions_percent
+                    : "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
                     lblbandyionpercentagehidden.Content = bandyions_percent;
 
                     YIonsAMU.DataSource = allbandyions;
@@ -15881,7 +15949,7 @@ namespace MSViewer
                                 {
                                     XValue = bioncolorbright[i].Bion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                                    ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                                 });
                             }
 
@@ -15893,7 +15961,7 @@ namespace MSViewer
                                 {
                                     XValue = yioncolorbright[i].Yion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                                    ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                                 });
                             }
 
@@ -15905,7 +15973,7 @@ namespace MSViewer
                                 {
                                     XValue = bioncolorlite[i].Bion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                                    ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                                 });
                             }
 
@@ -15917,7 +15985,7 @@ namespace MSViewer
                                 {
                                     XValue = yioncolorlite[i].Yion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                                    ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                                 });
                             }
 
@@ -16038,7 +16106,7 @@ namespace MSViewer
                     {
                         XValue = bioncolorbright[i].Bion,
                         YValue = 0,
-                        ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                        ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                     });
                 }
 
@@ -16050,7 +16118,7 @@ namespace MSViewer
                     {
                         XValue = bioncolorlite[i].Bion,
                         YValue = 0,
-                        ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                        ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                     });
                 }
 
@@ -16093,7 +16161,7 @@ namespace MSViewer
                     {
                         XValue = yioncolorbright[i].Yion,
                         YValue = 0,
-                        ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                        ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                     });
                 }
 
@@ -16105,7 +16173,7 @@ namespace MSViewer
                     {
                         XValue = yioncolorlite[i].Yion,
                         YValue = 0,
-                        ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                        ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                     });
                 }
 
@@ -17248,6 +17316,32 @@ namespace MSViewer
         private SearchResult validatingAutoScanResult;
         private bool autoScanValidateLoadPending;
         private bool autoScanValidateTabPending;
+        private SearchResult autoScanValidateActivationResult;
+
+        /// <summary>
+        /// Effective activation Auto Scan used for this hit, or the fallback when it has none.
+        /// </summary>
+        private static string AutoScanActivation(SearchResult sr, string fallback)
+        {
+            if (sr == null)
+                return fallback;
+            var activation = ActivationParser.Parse(sr.ActivationType);
+            return activation != Activation.Unknown ? ActivationParser.ToDisplayName(activation) : fallback;
+        }
+
+        /// <summary>
+        /// Activation for the Validate tab. While the validated Auto Scan hit's scan is shown,
+        /// the activation Auto Scan used wins over the spectrum's.
+        /// </summary>
+        private string ValidateActivation(string fallback)
+        {
+            var sr = autoScanValidateActivationResult;
+            if (sr == null)
+                return fallback;
+            var active = Dispatcher.Invoke(() => ReferenceEquals(sr, CurrentValidatedSequence)
+                && (autoScanValidateLoadPending || autoScanValidateTabPending || SpectrumShowsAutoScanResult(sr)));
+            return active ? AutoScanActivation(sr, fallback) : fallback;
+        }
 
         private SearchResult GetAutoScanResultFromClick(object sender)
         {
@@ -17673,6 +17767,7 @@ namespace MSViewer
                     return;
 
                 validatingAutoScanResult = currentResult;
+                autoScanValidateActivationResult = currentResult;
                 autoScanValidateLoadPending = false;
                 if (dtgridSearchResults != null)
                     dtgridSearchResults.SelectedItem = currentResult;
@@ -17786,7 +17881,7 @@ namespace MSViewer
                     string SequenceText = string.Empty;
                     try
                     {
-                        SequenceText = PossibleModSequences.ValidateProteinSequence(searchResult, AminoAcidHelpers.AminoAcids, searchResult.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms);
+                        SequenceText = PossibleModSequences.ValidateProteinSequence(searchResult, AminoAcidHelpers.AminoAcids, searchResult.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, false, AutoScanActivation(searchResult, "CID"));
                     }
                     catch
                     {
@@ -18434,7 +18529,7 @@ namespace MSViewer
                     crntmnmonomasses = FindCrntMonos(resultToConfirm);
 
                     List<PossibleModSequences.PossibleMods> psdms = new List<PossibleModSequences.PossibleMods>();
-                    string SequenceText = PossibleModSequences.ValidateProteinSequence(resultToConfirm, AminoAcidHelpers.AminoAcids, resultToConfirm.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, fromautoscan);
+                    string SequenceText = PossibleModSequences.ValidateProteinSequence(resultToConfirm, AminoAcidHelpers.AminoAcids, resultToConfirm.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, fromautoscan, AutoScanActivation(resultToConfirm, "CID"));
 
                     //resultToConfirm.DeltaMass = resultToConfirm.ParentMass - Math.Round(CalculateBYCZIons.sequencelengthwithmodifications(SequenceText) + Molecules.Water, 5);
 
@@ -18450,7 +18545,7 @@ namespace MSViewer
 
                     var proteinmonomasses = resultToConfirm.CurntIons.Select(a => a.MonoMass).ToList();
 
-                    var bandyions = CalculateBYCZIons.CalculateBYCZIon(resultToConfirm.ValidatedSequence, proteinmonomasses, resultToConfirm.ParentMass, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
+                    var bandyions = CalculateBYCZIons.CalculateBYCZIon(resultToConfirm.ValidatedSequence, proteinmonomasses, resultToConfirm.ParentMass, AutoScanActivation(resultToConfirm, CurrentSpectrum.Activation), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
 
                     double bandyionpercent = Math.Round(((double)bandyions.Count(a => a.yioncolor || a.bioncolor) / (double)bandyions.Count) * 100, 2);
 
@@ -19252,11 +19347,12 @@ namespace MSViewer
             {
                 List<string> AllHeaders = new List<string>();
                 AllHeaders.Add("b-H2O");
-                AllHeaders.Add("b Ions");
-                AllHeaders.Add("bIon #");
+                var czExport = IsCzSeries(dtgridBandYIons.ItemsSource as List<CalculateBYCZIons.BYCZIons>);
+                AllHeaders.Add(czExport ? "c Ions" : "b Ions");
+                AllHeaders.Add(czExport ? "cIon #" : "bIon #");
                 AllHeaders.Add("Amino Acid");
-                AllHeaders.Add("yIon#");
-                AllHeaders.Add("y Ions");
+                AllHeaders.Add(czExport ? "zIon#" : "yIon#");
+                AllHeaders.Add(czExport ? "z radical Ions" : "y Ions");
                 AllHeaders.Add("y-H2O");
                 AllHeaders.Add("y-NH3");
                 var ListBandYions = dtgridBandYIons.ItemsSource as List<CalculateBYCZIons.BYCZIons>;
@@ -19823,6 +19919,7 @@ namespace MSViewer
                     txtbxSequenceParentZs.Text = (dtgridConfirmedSequences.SelectedItem as SearchResult).Parentz_s;
 
                     CurrentValidatedSequence = protein;
+                    autoScanValidateActivationResult = protein;
                     txtbxSequenceSet.Text = protein.Sequence;
                     BindProteintSequence(SequenceText);
                     BindtoValidatedSequences(psdms);

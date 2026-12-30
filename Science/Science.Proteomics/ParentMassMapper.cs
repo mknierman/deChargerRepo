@@ -5,6 +5,7 @@
 // you may not use this file except in compliance with the License.
 //-----------------------------------------------------------------------
 
+using MassSpectrometry;
 using System;
 using System.Collections.Generic;
 
@@ -49,7 +50,8 @@ namespace Science.Proteomics
             double ppm,
             double ionStart,
             double ionEnd,
-            bool reverse)
+            bool reverse,
+            Activation activation = Activation.Unknown)
         {
             if (string.IsNullOrEmpty(protein) || tagStart < 1 || tagEnd < tagStart || tagEnd > protein.Length || parentMass <= 0)
                 return null;
@@ -61,10 +63,11 @@ namespace Science.Proteomics
 
             if (ionEnd > ionStart && ionStart >= 0)
             {
-                var fitted = TagProteinFitter.Fit(protein, tagStart, tagEnd, parentMass, ionStart, ionEnd, reverse, ppm);
+                var fitted = TagProteinFitter.Fit(protein, tagStart, tagEnd, parentMass, ionStart, ionEnd, reverse, ppm, activation);
                 if (fitted != null)
                     return fitted;
-                return ExtendFromIons(protein, prefix, unknown, tagStart, tagEnd, parentMass, ppm, ionStart, ionEnd, reverse);
+                var shift = TagProteinFitter.IonShift(activation, reverse);
+                return ExtendFromIons(protein, prefix, unknown, tagStart, tagEnd, parentMass, ppm, ionStart - shift, ionEnd - shift, reverse);
             }
 
             return SearchByParentMass(protein, prefix, unknown, tagStart, tagEnd, parentMass, ppm);
@@ -78,11 +81,12 @@ namespace Science.Proteomics
             double ionStart;
             double ionEnd;
             var hasIons = TryGetIonRange(ProteinSearch.FindMatchingTag(hit.Tags, hit.Tag), out ionStart, out ionEnd);
+            var activation = ActivationParser.Parse(hit.Activation);
             PeptideRegion region = null;
             if (hasIons)
-                region = TagProteinFitter.Fit(hit.Sequence, hit.SubjectStart, hit.SubjectEnd, hit.ParentMass.Value, ionStart, ionEnd, hit.IsReverse, ppm);
+                region = TagProteinFitter.Fit(hit.Sequence, hit.SubjectStart, hit.SubjectEnd, hit.ParentMass.Value, ionStart, ionEnd, hit.IsReverse, ppm, activation);
             if (region == null)
-                region = Find(hit.Sequence, hit.SubjectStart, hit.SubjectEnd, hit.ParentMass.Value, ppm, ionStart, ionEnd, hit.IsReverse);
+                region = Find(hit.Sequence, hit.SubjectStart, hit.SubjectEnd, hit.ParentMass.Value, ppm, ionStart, ionEnd, hit.IsReverse, activation);
             if (region == null)
                 return;
             hit.CoveredSequence = region.Sequence;
