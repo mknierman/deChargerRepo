@@ -11,7 +11,8 @@ using System.Collections.Generic;
 namespace Science.Proteomics
 {
     /// <summary>
-    /// Keeps only scans whose activation matches the requested method.
+    /// Keeps only scans whose recorded activation matches the requested method.
+    /// Used only by the explicit AutoScanOptions.ActivationFilter, never by the override.
     /// A zero-match filter stays empty; unmatched scans are not restored.
     /// </summary>
     public static class ActivationScanFilter

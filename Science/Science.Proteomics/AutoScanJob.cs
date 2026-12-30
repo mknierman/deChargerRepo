@@ -38,7 +38,16 @@ namespace Science.Proteomics
 
         public bool UseBlast { get; set; }
 
+        /// <summary>
+        /// Activation override. When set, it replaces every scan's recorded activation.
+        /// Unknown keeps each scan's recorded activation.
+        /// </summary>
         public Activation Activation { get; set; }
+
+        /// <summary>
+        /// Optional filter on the recorded activation, applied before the override.
+        /// </summary>
+        public Activation ActivationFilter { get; set; }
 
         public IDictionary<double, string> MassLookup { get; set; }
 
@@ -121,6 +130,7 @@ namespace Science.Proteomics
 
         public double? RetentionTime { get; set; }
 
+        /// <summary>Effective activation: the override when set, otherwise the recorded value.</summary>
         public string Activation { get; set; }
 
         public string Status { get; set; }
@@ -175,7 +185,7 @@ namespace Science.Proteomics
     }
 
     /// <summary>
-    /// Sequential MS2 walk: filter by activation, optionally merge by precursor
+    /// Sequential MS2 walk: optionally filter by activation, optionally merge by precursor
     /// and retention time, tag, match exactly, and BLAST only scans with no exact hit.
     /// Every searched scan or merge group is returned with a status.
     /// </summary>
@@ -226,9 +236,9 @@ namespace Science.Proteomics
                 }
                 catch (Exception ex)
                 {
-                    if (options.Activation != Activation.Unknown)
+                    if (options.ActivationFilter != Activation.Unknown)
                     {
-                        var failed = BaseHit(parent, null);
+                        var failed = BaseHit(parent, null, options);
                         failed.Status = AutoScanStatus.Error;
                         failed.ErrorDetail = "Activation lookup failed: " + ex.Message;
                         hits.Add(failed);
@@ -241,8 +251,8 @@ namespace Science.Proteomics
                 worklist.Add(parent);
             }
 
-            var filtered = ActivationScanFilter.Apply(worklist, options.Activation);
-            if (filtered.Count == 0 && options.Activation != Activation.Unknown)
+            var filtered = ActivationScanFilter.Apply(worklist, options.ActivationFilter);
+            if (filtered.Count == 0 && options.ActivationFilter != Activation.Unknown)
                 Log(options, "Activation filter matched 0 scans.");
 
             var groups = ScanAutoMerger.Group(
@@ -250,7 +260,7 @@ namespace Science.Proteomics
                 options.AutoMergingEnabled,
                 options.AutoMergePrecursorToleranceDa,
                 options.AutoMergeRetentionTimeWindowMin,
-                options.Activation != Activation.Unknown);
+                options.Activation != Activation.Unknown || options.ActivationFilter != Activation.Unknown);
 
             Log(options, "Searching " + groups.Count + " scan groups from " + filtered.Count + " spectra.");
             var searchStarted = DateTime.UtcNow;
@@ -278,10 +288,10 @@ namespace Science.Proteomics
                     done,
                     total,
                     AutoScanConcurrency.FormatProgress(done, total, searchStarted, "scan groups")),
-                (group, index) => UnsearchedHit(group),
+                (group, index) => UnsearchedHit(group, options),
                 (group, index, ex) =>
                 {
-                    var row = BaseHit(RepresentativeParent(group), group);
+                    var row = BaseHit(RepresentativeParent(group), group, options);
                     row.Status = AutoScanStatus.Error;
                     row.ErrorDetail = ex.Message;
                     Log(options, "ERR scan " + ScanLabel(group) + ": " + ex.Message);
@@ -322,7 +332,7 @@ namespace Science.Proteomics
             var parent = group[0];
             AssignParents(run, options, group);
             parent = RepresentativeParent(group);
-            var row = BaseHit(parent, group);
+            var row = BaseHit(parent, group, options);
             row.MatchTolerancePpm = options.Ppm > 0 ? options.Ppm : 10;
 
             var skipStatus = PrecursorCutoff.SkipStatus(
@@ -371,7 +381,7 @@ namespace Science.Proteomics
                 return row;
             }
 
-            var scanActivation = ActivationParser.Parse(parent.Activation);
+            var scanActivation = ActivationParser.Effective(options.Activation, parent.Activation);
             List<FindSequenceTags.SequenceTag> tags;
             try
             {
@@ -381,7 +391,7 @@ namespace Science.Proteomics
                     ParentMass = parent.ParentMass.HasValue ? parent.ParentMass.Value : double.NaN,
                     MassLookup = options.MassLookup,
                     IncludeDipeptides = options.IncludeDipeptides,
-                    Activation = scanActivation == Activation.Unknown ? options.Activation : scanActivation,
+                    Activation = scanActivation,
                     CancellationToken = token
                 });
             }
@@ -509,10 +519,10 @@ namespace Science.Proteomics
             return group[0];
         }
 
-        static AutoScanHit UnsearchedHit(List<SpectrumInfo> group)
+        static AutoScanHit UnsearchedHit(List<SpectrumInfo> group, AutoScanOptions options)
         {
             var parent = RepresentativeParent(group);
-            var row = BaseHit(parent, group);
+            var row = BaseHit(parent, group, options);
             row.Status = AutoScanStatus.Unsearched;
             row.ErrorDetail = "Not searched because Auto Scan was cancelled.";
             return row;
@@ -540,7 +550,7 @@ namespace Science.Proteomics
             return count;
         }
 
-        static AutoScanHit BaseHit(SpectrumInfo parent, List<SpectrumInfo> group)
+        static AutoScanHit BaseHit(SpectrumInfo parent, List<SpectrumInfo> group, AutoScanOptions options)
         {
             return new AutoScanHit
             {
@@ -549,7 +559,9 @@ namespace Science.Proteomics
                 ParentMass = parent.ParentMass,
                 ParentZ = parent.ParentZ,
                 RetentionTime = parent.RetentionTime,
-                Activation = parent.Activation,
+                Activation = options.Activation != Activation.Unknown
+                    ? ActivationParser.ToDisplayName(options.Activation)
+                    : parent.Activation,
                 Status = AutoScanStatus.NoHit
             };
         }

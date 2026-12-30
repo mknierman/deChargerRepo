@@ -5,6 +5,7 @@
 // you may not use this file except in compliance with the License.
 //-----------------------------------------------------------------------
 
+using MassSpectrometry;
 using System;
 
 namespace Science.Proteomics
@@ -17,6 +18,27 @@ namespace Science.Proteomics
     /// </summary>
     public static class TagProteinFitter
     {
+        const double Ammonia = 17.026549;
+        const double Hydrogen = 1.007825;
+
+        /// <summary>c ion = b ion + NH3.</summary>
+        public const double CIonOffsetFromB = Ammonia;
+
+        /// <summary>z radical ion = y ion - NH3 + H.</summary>
+        public const double ZRadicalOffsetFromY = Hydrogen - Ammonia;
+
+        /// <summary>
+        /// Shift that converts observed tag masses into the residue-sum frame the fitter uses.
+        /// A c ion is residues + NH3. A z radical ion is a true y ion (residues + water) shifted by
+        /// <see cref="ZRadicalOffsetFromY"/>. Zero for b/y fitting.
+        /// </summary>
+        public static double IonShift(Activation activation, bool reverse)
+        {
+            if (!ActivationParser.UsesCzIons(activation))
+                return 0;
+            return reverse ? ParentMassMapper.Water + ZRadicalOffsetFromY : CIonOffsetFromB;
+        }
+
         public static PeptideRegion Fit(
             string protein,
             int tagStart,
@@ -25,7 +47,8 @@ namespace Science.Proteomics
             double ionStart,
             double ionEnd,
             bool reverse,
-            double ppm = 10)
+            double ppm = 10,
+            Activation activation = Activation.Unknown)
         {
             if (string.IsNullOrEmpty(protein) || tagStart < 1 || tagEnd < tagStart || tagEnd > protein.Length)
                 return null;
@@ -39,6 +62,10 @@ namespace Science.Proteomics
 
             if (ppm <= 0)
                 ppm = 10;
+
+            var shift = IonShift(activation, reverse);
+            ionStart -= shift;
+            ionEnd -= shift;
 
             double nTarget;
             double cTarget;
