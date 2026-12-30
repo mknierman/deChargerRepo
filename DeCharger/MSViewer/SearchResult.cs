@@ -128,6 +128,7 @@ namespace MSViewer
             var matchedTag = ProteinSearch.FindMatchingTag(result.AllsqsTags, tag);
             if (matchedTag != null)
                 result.AnchorTag = matchedTag;
+            result.AutoScanRepresentativeScan = hit.Scan;
             var scanLabel = result.ScanNumbers;
             var addedScan = false;
             if (!string.IsNullOrEmpty(scanLabel))
@@ -567,6 +568,10 @@ namespace MSViewer
         public bool IsAutoScanIdentified { get; set; }
 
         public string AutoScanStatus { get; set; }
+
+        /// <summary>Scan Auto Scan chose to represent a merge group; 0 when unknown.</summary>
+        [XmlIgnore]
+        public int AutoScanRepresentativeScan { get; set; }
 
         public string AutoScanError { get; set; }
 

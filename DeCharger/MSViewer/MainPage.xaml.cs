@@ -5462,23 +5462,10 @@ namespace MSViewer
                     fromvalidateautoscan = false;
                 }
 
-                if (validatingAutoScanResult != null && SpectrumShowsAutoScanResult(validatingAutoScanResult))
+                if (autoScanValidateLoadPending)
                 {
-                    Dispatcher.Invoke(new Action(() =>
-                    {
-                        if (txtValidateSequenceWithSpectrum != null && string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
-                        {
-                            var restored = ConstructAutoScanValidateSequence(validatingAutoScanResult);
-                            if (!string.IsNullOrEmpty(restored))
-                            {
-                                BindProteintSequence(restored);
-                                try { CalculateTheoreticalMass(restored); } catch { }
-                            }
-                        }
-
-                        if (txtValidateSequenceWithSpectrum != null && !string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
-                            AnnotateValidatedAutoScanSpectrum(validatingAutoScanResult, txtValidateSequenceWithSpectrum.Text);
-                    }));
+                    autoScanValidateLoadPending = false;
+                    Dispatcher.Invoke(new Action(() => CompleteAutoScanValidateLoad(validatingAutoScanResult)));
                 }
 
                 //if (fromautoscan)
@@ -6365,23 +6352,10 @@ namespace MSViewer
                     fromvalidateautoscan = false;
                 }
 
-                if (validatingAutoScanResult != null && SpectrumShowsAutoScanResult(validatingAutoScanResult))
+                if (autoScanValidateLoadPending)
                 {
-                    Dispatcher.Invoke(new Action(() =>
-                    {
-                        if (txtValidateSequenceWithSpectrum != null && string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
-                        {
-                            var restored = ConstructAutoScanValidateSequence(validatingAutoScanResult);
-                            if (!string.IsNullOrEmpty(restored))
-                            {
-                                BindProteintSequence(restored);
-                                try { CalculateTheoreticalMass(restored); } catch { }
-                            }
-                        }
-
-                        if (txtValidateSequenceWithSpectrum != null && !string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
-                            AnnotateValidatedAutoScanSpectrum(validatingAutoScanResult, txtValidateSequenceWithSpectrum.Text);
-                    }));
+                    autoScanValidateLoadPending = false;
+                    Dispatcher.Invoke(new Action(() => CompleteAutoScanValidateLoad(validatingAutoScanResult)));
                 }
 
                 //Work around for bug in chart control where peaks don't show up.
@@ -17272,6 +17246,8 @@ namespace MSViewer
         private bool fromautoscanvalidate = false;
         private bool fromautovalidate = false; ///Checks if the Validate button is clicked in the auto scan
         private SearchResult validatingAutoScanResult;
+        private bool autoScanValidateLoadPending;
+        private bool autoScanValidateTabPending;
 
         private SearchResult GetAutoScanResultFromClick(object sender)
         {
@@ -17292,7 +17268,150 @@ namespace MSViewer
             {
             }
 
-            return dtgridSearchResults != null ? dtgridSearchResults.SelectedItem as SearchResult : null;
+            return null;
+        }
+
+        /// <summary>
+        /// The single scan Validate shows: the representative member of a merge group, else the first.
+        /// </summary>
+        private static int GetAutoScanValidateScan(SearchResult sr)
+        {
+            if (sr == null)
+                return 0;
+
+            var requested = ParseAutoScanScanNumbers(sr.ScanNumbers);
+            if (sr.AutoScanRepresentativeScan > 0 && (requested.Count == 0 || requested.Contains(sr.AutoScanRepresentativeScan)))
+                return sr.AutoScanRepresentativeScan;
+            if (requested.Count > 0)
+                return requested[0];
+
+            var spec = sr.allspectrums != null ? sr.allspectrums.FirstOrDefault(s => s != null && s.ScanNumber > 0) : null;
+            return spec != null ? spec.ScanNumber : 0;
+        }
+
+        /// <summary>
+        /// Navigate to one scan the same way typing it into the scan number box does.
+        /// </summary>
+        private void NavigateToScan(int scan)
+        {
+            CurrentScanNumber = scan;
+            var rt = MainPointProvider.RetentionTime(scan);
+
+            var spectra = GetSpecList(new Range() { Start = rt, End = rt });
+            if (spectra.Count == 1 && spectra[0].ScanNumber == scan)
+            {
+                DisplayNewSpectrum(rt);
+                return;
+            }
+
+            // Another scan shares this retention time, so address the scan directly.
+            DisplayNewSpectrum(new List<SpectrumInfo>
+            {
+                new SpectrumInfo { ScanNumber = scan, Title = MainPointProvider.Title(scan), RetentionTime = rt, MsLevel = MainPointProvider.MsLevel(scan) }
+            });
+        }
+
+        /// <summary>
+        /// Reset the Sequence Tags pane as manual navigation does, then show the tags Auto Scan found for this row.
+        /// </summary>
+        private void ShowAutoScanValidateTags(SearchResult sr)
+        {
+            ClearAminoAcids_Click();
+            ClearRed_Click();
+            AmmoniaLossSeries.DataPoints.Clear();
+            MonoMassesfordbSequence.Visibility = System.Windows.Visibility.Hidden;
+            MonoMassesfordbSequence.DataSource = null;
+            dtgridsequences.DataContext = null;
+            dtgridsequences.ItemsSource = null;
+            dtgridsequences.Visibility = System.Windows.Visibility.Collapsed;
+            ClearSequenceMatch();
+            txtMatchSequence.IsEnabled = false;
+            btnMatch.IsEnabled = false;
+            btnFindAA.Visibility = System.Windows.Visibility.Visible;
+            txtSearchbox.Text = string.Empty;
+            SequenceBusyIndicator.IsBusy = false;
+
+            var tags = (sr.AllsqsTags ?? new List<FindSequenceTags.SequenceTag>())
+                .Where(t => t != null && !string.IsNullOrEmpty(t.RawSequence) && t.IndividualAAs != null && t.IndividualAAs.Count > 0)
+                .Select(t => new FindSequenceTags.SequenceTag
+                {
+                    RawSequence = t.RawSequence,
+                    Start = t.Start,
+                    End = t.End,
+                    Index = t.Index,
+                    Ions = t.Ions,
+                    MaxScore = t.MaxScore,
+                    NumberofAA = t.NumberofAA,
+                    totalScore = t.totalScore,
+                    IndividualAAs = t.IndividualAAs,
+                    Score = t.Score,
+                    Visibility = "No",
+                    BlastHits = t.BlastHits,
+                    DatabaseHitsValue = t.DatabaseHitsValue
+                })
+                .OrderByDescending(t => t.Sequence.Length)
+                .ToList();
+
+            if (tags.Count == 0)
+                return;
+
+            sqsalldenovotgs = tags;
+            SaveCurrentScanInfo.currentTags = tags;
+            SaveCurrentScanInfo.ions = CurrentIons;
+            dtgrdtxtDbHits.Visibility = tags.Any(t => t.DatabaseHits != null) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Hidden;
+            dtgridsequences.ItemsSource = tags;
+            dtgridsequences.DataContext = tags;
+            dtgridsequences.Visibility = System.Windows.Visibility.Visible;
+            btnMatch.IsEnabled = true;
+            txtMatchSequence.IsEnabled = true;
+            btnFindAA.Visibility = System.Windows.Visibility.Hidden;
+        }
+
+        private void CompleteAutoScanValidateLoad(SearchResult sr)
+        {
+            if (sr == null)
+                return;
+
+            try
+            {
+                ShowAutoScanValidateTags(sr);
+            }
+            catch (Exception ex)
+            {
+                App.Laststacktrace = ex.StackTrace;
+            }
+
+            // Confirm looks the row up by this label, which for a merge group lists every member.
+            if (!string.IsNullOrEmpty(sr.ScanNumbers))
+                currentparent.ScanNumber = sr.ScanNumbers;
+
+            // The Validate worker has not filled the tab yet; its completion handler annotates instead.
+            if (autoScanValidateTabPending)
+                return;
+
+            if (string.IsNullOrEmpty(lblExperimentalMass.Text))
+                lblExperimentalMass.Text = Convert.ToString(Math.Round(sr.ParentMass, 4));
+
+            RefreshAutoScanValidateAnnotation(sr);
+        }
+
+        private void RefreshAutoScanValidateAnnotation(SearchResult sr)
+        {
+            if (txtValidateSequenceWithSpectrum == null)
+                return;
+
+            if (string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
+            {
+                var restored = ConstructAutoScanValidateSequence(sr);
+                if (!string.IsNullOrEmpty(restored))
+                {
+                    BindProteintSequence(restored);
+                    try { CalculateTheoreticalMass(restored); } catch { }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
+                AnnotateValidatedAutoScanSpectrum(sr, txtValidateSequenceWithSpectrum.Text);
         }
 
         private static List<int> ParseAutoScanScanNumbers(string scanNumbers)
@@ -17394,26 +17513,13 @@ namespace MSViewer
 
         private bool SpectrumShowsAutoScanResult(SearchResult sr)
         {
-            if (sr == null)
+            var scan = GetAutoScanValidateScan(sr);
+            if (scan <= 0 || txtScanNum == null)
                 return false;
 
-            var requested = ParseAutoScanScanNumbers(sr.ScanNumbers);
-            if (requested.Count == 0)
-                return false;
-
-            if (requested.Count > 1)
-            {
-                if (txtScanNum != null && string.Equals(txtScanNum.Text, "Merged", StringComparison.OrdinalIgnoreCase))
-                    return true;
-                if (!string.IsNullOrEmpty(App.ScanNumber) && ParseAutoScanScanNumbers(App.ScanNumber).SequenceEqual(requested))
-                    return true;
-                return false;
-            }
-
-            var scanText = requested[0].ToString(CultureInfo.InvariantCulture);
-            if (txtScanNum != null && txtScanNum.Text == scanText)
+            if (MainPointProvider == null && string.Equals(txtScanNum.Text, "Merged", StringComparison.OrdinalIgnoreCase))
                 return true;
-            return App.ScanNumber == scanText;
+            return txtScanNum.Text == scan.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>
@@ -17424,19 +17530,36 @@ namespace MSViewer
             if (sr == null)
                 return false;
 
-            parentmassmerge = true;
             if (fromValidate)
             {
+                var scan = GetAutoScanValidateScan(sr);
+                var hasFile = MainPointProvider != null;
+                if (hasFile ? (scan <= 0 || !(MainPointProvider.ScanExists(scan) || MainPointProvider.Contains(scan)))
+                            : (sr.allspectrums == null || sr.allspectrums.Count == 0))
+                    return false;
+
                 // Validate must keep the constructed peptide on the Validate tab.
-                // fromautoscan would Find Sequence Tags and then overwrite that peptide.
+                // fromautoscan would run a tag search and then overwrite that peptide.
                 fromautoscan = false;
                 fromvalidateautoscan = true;
                 fromautovalidate = true;
+                autoScanValidateLoadPending = true;
+
+                if (hasFile)
+                {
+                    NavigateToScan(scan);
+                }
+                else
+                {
+                    SetActivationTypes(sr);
+                    DisplayNewSpectrumNoFile(sr);
+                }
+                return true;
             }
-            else
-            {
-                fromautoscan = true;
-            }
+
+            autoScanValidateLoadPending = false;
+            parentmassmerge = true;
+            fromautoscan = true;
 
             try
             {
@@ -17550,6 +17673,7 @@ namespace MSViewer
                     return;
 
                 validatingAutoScanResult = currentResult;
+                autoScanValidateLoadPending = false;
                 if (dtgridSearchResults != null)
                     dtgridSearchResults.SelectedItem = currentResult;
 
@@ -17567,12 +17691,13 @@ namespace MSViewer
                 fromautovalidate = true;
 
                 // Load immediately so a later Validate-tab failure cannot leave the previous scan on screen.
+                autoScanValidateTabPending = true;
                 LoadAutoScanResultSpectrum(currentResult, true);
 
                 var bgworkercolorvalidate = new BackgroundWorker();
                 bgworkercolorvalidate.DoWork += bgworkercolorvalidate_DoWork;
-                bgworkercolorvalidate.RunWorkerCompleted += bgworkercolorvalidate_RunWorkerCompleted;
 
+                bgworkercolorvalidate.RunWorkerCompleted += (s, args) => CompleteAutoScanValidate(currentResult);
                 bgworkercolorvalidate.RunWorkerAsync(currentResult);
             }
             catch (Exception ex)
@@ -17581,6 +17706,7 @@ namespace MSViewer
                 if (currentResult != null) stacktrace += "\nSequence Tag: " + currentResult.Sequence + "\t Scan Number: " + scannumbers + "\t Description: " + currentResult.Description;
 
                 App.Laststacktrace = stacktrace;
+                autoScanValidateTabPending = false;
                 try
                 {
                     if (currentResult != null)
@@ -17610,30 +17736,22 @@ namespace MSViewer
             }
         }
 
-        private void bgworkercolorvalidate_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
+        private void CompleteAutoScanValidate(SearchResult item)
         {
             Dispatcher.Invoke((Action)(() =>
             {
                 bsyAutoScanTopProteinResults.IsBusy = false;
-                var item = validatingAutoScanResult ?? (dtgridSearchResults != null ? dtgridSearchResults.SelectedItem as SearchResult : null);
-                if (item == null)
+                if (item == null || !ReferenceEquals(item, validatingAutoScanResult))
                     return;
 
-                if (!SpectrumShowsAutoScanResult(item) && (displaySpecWorker == null || displaySpecWorker.IsBusy == false))
+                autoScanValidateTabPending = false;
+                if (autoScanValidateLoadPending)
+                    return; // CompleteAutoScanValidateLoad finishes once the spectrum is shown.
+
+                if (SpectrumShowsAutoScanResult(item))
+                    RefreshAutoScanValidateAnnotation(item);
+                else
                     LoadAutoScanResultSpectrum(item, true);
-
-                if (txtValidateSequenceWithSpectrum != null && string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
-                {
-                    var restored = ConstructAutoScanValidateSequence(item);
-                    if (!string.IsNullOrEmpty(restored))
-                    {
-                        BindProteintSequence(restored);
-                        try { CalculateTheoreticalMass(restored); } catch { }
-                    }
-                }
-
-                if (SpectrumShowsAutoScanResult(item) && txtValidateSequenceWithSpectrum != null && !string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
-                    AnnotateValidatedAutoScanSpectrum(item, txtValidateSequenceWithSpectrum.Text);
             }));
         }
 
