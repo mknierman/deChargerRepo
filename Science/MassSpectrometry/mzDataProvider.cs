@@ -416,6 +416,11 @@ public class mzDataProvider : IMSProvider
         if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
         sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber);
+        if (sInfo.ParentIon != null)
+        {
+            sInfo.ParentZ = sInfo.ParentIon.Z;
+            sInfo.ParentMass = sInfo.ParentIon.MonoMass;
+        }
 
         //throw new NotImplementedException();
     }
