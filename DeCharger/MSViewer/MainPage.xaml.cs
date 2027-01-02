@@ -1872,11 +1872,7 @@ namespace MSViewer
         /// </summary>
         private static void EnsurePreLabileMappingDefaults(SearchSummary sqssrlst)
         {
-            if (sqssrlst.CurrentSettings == null)
-                sqssrlst.CurrentSettings = new Settings();
-
-            // Pre-labile SSR never wrote this flag; treat missing/default as classic mapping.
-            sqssrlst.CurrentSettings.LabileLossMapping = false;
+            SsrWorkspaceFormat.EnsurePreLabileMappingDefaults(sqssrlst);
         }
 
         /// <summary>
@@ -19819,7 +19815,9 @@ namespace MSViewer
 
             //  prepare objects for serialization
             SearchSummary sqssearchlst = new SearchSummary();
-            sqssearchlst.VersionNumber = Properties.Settings.Default.SequenceSearchFileVersion;
+            // Stamp the format this build writes. Do not read User-scoped
+            // SequenceSearchFileVersion: an upgraded user.config can keep that at 3.
+            sqssearchlst.VersionNumber = SsrWorkspaceFormat.SaveVersion;
             sqssearchlst.SearchResults = DechargerVM.SearchResults;  //new ObservableCollection<SearchResult>(GenerateSearchResults()); //Get the SequenceSearch list generated for AutoScan results
             sqssearchlst.SpectralDataFilename = DechargerVM.SpectralDataFilename;
             sqssearchlst.SpectralDataFileHash = DechargerVM.SpectralDataFileHash;
