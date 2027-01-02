@@ -435,7 +435,11 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
             //        where s.scan == scan
             //        select s).ToPointSet(k => k.mz, v => v.Intensity);
 
-            return new PointSet(spectra.Where(s => s.ScanNumber == scan).First().mzPoints, spectra.Where(s => s.ScanNumber == scan).First().intensityPoints);
+            lock (this)
+            {
+                var spectrum = spectra.Where(s => s.ScanNumber == scan).First();
+                return new PointSet(spectrum.mzPoints, spectrum.intensityPoints);
+            }
 
         }
     }
@@ -678,14 +682,18 @@ public class mzMLProvider : BaseMSProvider, IMSProvider
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
 
 
-        var points = this[scanNum];
+        PointSet points;
+        lock (this)
+        {
+            points = this[scanNum];
+        }
         if (points != null && points.Count > 20000)
             points = LocalMaxima(points);
         var cd = new ChargeDetector(points);
         var result = cd.DetectChargeStates(this.MassTolerance, minCharge, maxCharge, massRangeMin, massRangeMax);
 
         Debug.Print("-----------------------");
-        Debug.Print("Detect Ions Called for Scan: " + scanNum + ", z=" + minCharge + " - " + maxCharge + ", peak count: " + this[scanNum].Count);
+        Debug.Print("Detect Ions Called for Scan: " + scanNum + ", z=" + minCharge + " - " + maxCharge + ", peak count: " + (points == null ? 0 : points.Count));
         Debug.Print("\tFound " + result.Count + " Clusters");
         if (result.Any()) Debug.Print("\tScore Range: " + result.Min(c => c.Score) + " - " + result.Max(c => c.Score));
         Debug.Print("-----------------------");

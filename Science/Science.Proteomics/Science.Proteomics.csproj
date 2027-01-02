@@ -88,6 +88,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AminoAcidHelpers.cs" />
+    <Compile Include="AutoScanConcurrency.cs" />
     <Compile Include="AutoScanJob.cs" />
     <Compile Include="FastaReader.cs" />
     <Compile Include="FindSequenceTags.cs" />

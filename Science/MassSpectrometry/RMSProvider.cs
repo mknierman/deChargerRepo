@@ -650,8 +650,8 @@ public partial class RMSProvider : IMSProvider
     {
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
 
-       // lock (this)
-       // {
+        lock (this)
+        {
             if (!rms.Scans.Any()) return null;
 
             //if (this.ParentMZ(scanNumber).HasValue == false) return null;
@@ -675,7 +675,7 @@ public partial class RMSProvider : IMSProvider
                 info.ParentMass = info.ParentIon.MonoMass;
             }
             return info;
-        //}
+        }
     }
 
 
@@ -813,7 +813,10 @@ public partial class RMSProvider : IMSProvider
             //try
             //{
 
-            return rms.Scans[scan].Points.ToPointSet(k => k.MZ, v => v.Intensity, rms.Scans[scan].Title);
+            lock (this)
+            {
+                return rms.Scans[scan].Points.ToPointSet(k => k.MZ, v => v.Intensity, rms.Scans[scan].Title);
+            }
             //}
             //catch
             //{
