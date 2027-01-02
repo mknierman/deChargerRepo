@@ -101,17 +101,43 @@ namespace MassSpectrometry
 
         public List<Cluster> DetectIons(int scan, int minCharge = 1, int maxCharge = 40)
         {
-            return Provider.DetectIons(scan, minCharge, maxCharge);
+            lock (Provider)
+            {
+                return Provider.DetectIons(scan, minCharge, maxCharge);
+            }
         }
 
         public string GetActivationType(int scan)
         {
-            return Provider.GetActivationType(scan);
+            lock (Provider)
+            {
+                return Provider.GetActivationType(scan);
+            }
         }
 
         public bool ContainsScan(int scan)
         {
             return Provider.Contains(scan);
+        }
+
+        /// <summary>
+        /// Instrument or file header precursor charge, without assumed-charge fallback.
+        /// </summary>
+        public int? ParentCharge(int scan)
+        {
+            lock (Provider)
+            {
+                try
+                {
+                    var z = Provider.ParentCharge(scan);
+                    if (z.HasValue && z.Value != 0)
+                        return Math.Abs(z.Value);
+                }
+                catch
+                {
+                }
+                return null;
+            }
         }
 
         public static void NormalizeScanRange(ref int startScan, ref int endScan)
@@ -130,7 +156,10 @@ namespace MassSpectrometry
 
         public SpectrumInfo GetParentInfo(int scan)
         {
-            return Provider.GetParentInfo(scan);
+            lock (Provider)
+            {
+                return Provider.GetParentInfo(scan);
+            }
         }
 
         public List<SpectrumInfo> GetInitialParentInfo()
@@ -246,12 +275,25 @@ namespace MassSpectrometry
             {
             }
 
+            try
+            {
+                if (needZ)
+                {
+                    var headerZ = Provider.ParentCharge(info.ScanNumber);
+                    if (headerZ.HasValue && headerZ.Value > 0)
+                        z = headerZ;
+                }
+            }
+            catch
+            {
+            }
+
             var rms = Provider as RMSProvider;
             if (rms != null)
             {
                 try
                 {
-                    if (needZ)
+                    if (needZ && (!z.HasValue || z.Value <= 0))
                         z = rms.ParentCharge(info.ScanNumber);
                     if (needMass)
                     {
@@ -265,6 +307,9 @@ namespace MassSpectrometry
                 }
             }
 
+            if (needZ && (!z.HasValue || z.Value <= 0))
+                z = SingleAssumedCharge();
+
             if (needZ && z.HasValue && z.Value > 0)
                 info.ParentZ = z;
 
@@ -277,6 +322,14 @@ namespace MassSpectrometry
                 else if (mass.HasValue && mass.Value > 0)
                     info.ParentMass = mass;
             }
+        }
+
+        static int? SingleAssumedCharge()
+        {
+            var assumed = ChargeDetector.AssumedCharges;
+            if (assumed == null || assumed.Length != 1 || assumed[0] <= 0)
+                return null;
+            return assumed[0];
         }
 
         public static bool TryMassFromMzAndCharge(double? mz, int? charge, out double mass)

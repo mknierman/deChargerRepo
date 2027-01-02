@@ -260,6 +260,11 @@ public class mzDataProvider : IMSProvider
         throw new NotImplementedException();
     }
 
+    public int? ParentCharge(int scan)
+    {
+        return null;
+    }
+
     //public List<SpecPointCollection> ThermoRange(int startvalue, int endvalue, string startFilter = "")
     //{
     //    throw new NotImplementedException();
@@ -511,9 +516,8 @@ public class mzDataProvider : IMSProvider
             var candidates = ionCandidatesDetected.Where(p => p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
             if (candidates.Any()) return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
 
-            // If we didn't find any ions in the merge of the 3 scans, let's just look at the original parent MS scan before we give up.  
-            //candidates = pIons.Where(p => p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
-            //if (candidates.Any()) return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
+            candidates = pIons.Where(p => p.Peaks != null && p.Peaks.Where(x => x.IsCorePeak && (Math.Abs(parentmz.Value - x.MZ) < 0.01)).Any());
+            if (candidates.Any()) return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
         }
 
         return null;

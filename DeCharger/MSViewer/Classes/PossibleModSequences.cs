@@ -4245,6 +4245,20 @@ namespace MSViewer.Classes
                         finalgap = (parentmass - AnchorTag.EndMonoMass) - CalculateBYCZIons.sequencelengthwithmodifications(sequencewithgaps.Substring(AnchorTag.SequenceTag.Length + 1 + (AnchorTag.Start - Protein.Start) + beforeanchortaggaplength, sequencewithgaps.Length - (AnchorTag.SequenceTag.Length + 1 + (AnchorTag.Start - Protein.Start) + beforeanchortaggaplength)));
                     }
                 }
+                if (CalculateBYCZIons.UsesCzIons(activation))
+                {
+                    // Remove the c or z radical offset so the gaps hold only unexplained mass.
+                    if (!AnchorTag.MainSequence)
+                    {
+                        initialgap += TagProteinFitter.ZRadicalOffsetFromY;
+                        finalgap -= TagProteinFitter.ZRadicalOffsetFromY;
+                    }
+                    else
+                    {
+                        initialgap -= TagProteinFitter.CIonOffsetFromB;
+                        finalgap += TagProteinFitter.CIonOffsetFromB;
+                    }
+                }
                 if (notsureaminoacids.Any())
                 {
                     firstchangeaamtse = notsureaminoacids.Any(a => a.End <= AnchorTag.Start) ? notsureaminoacids.First(a => a.End <= AnchorTag.Start) : new MatchStartEnds();
@@ -4364,7 +4378,7 @@ namespace MSViewer.Classes
                             }
                             psdms = new List<PossibleMods>();
                             firstgapstring = CheckforMods2(sequencewithgaps, firstchangeaamtse.StartMonoMass, firstchangeaamtse.EndMonoMass, lastchangeaamtse.StartMonoMass, lastchangeaamtse.EndMonoMass, monomasslist, initialgap, finalgap, parentmass,
-                                                            true, sequencewithgaps, true, indexoffirstchangemtse, indexoffirstchangemtse + firstchangeaamtse.SequenceTag.Length, indexoflastchangemtse, indexoflastchangemtse + lastchangeaamtse.SequenceTag.Length, true, aminoacids, HaveKnowMods, ref psdms);
+                                                            true, sequencewithgaps, true, indexoffirstchangemtse, indexoffirstchangemtse + firstchangeaamtse.SequenceTag.Length, indexoflastchangemtse, indexoflastchangemtse + lastchangeaamtse.SequenceTag.Length, true, aminoacids, HaveKnowMods, ref psdms, activation);
 
                             return firstgapstring;
                         }
@@ -4399,7 +4413,7 @@ namespace MSViewer.Classes
                             psdms = new List<PossibleMods>();
 
                             firstgapstring = CheckforMods2(sequencewithgaps, firstchangeaamtse.StartMonoMass, firstchangeaamtse.EndMonoMass, lastchangeaamtse.StartMonoMass, lastchangeaamtse.EndMonoMass, monomasslist, initialgap, finalgap, parentmass,
-                                                            true, sequencewithgaps, true, indexoffirstchangemtse, indexoffirstchangemtse + firstchangeaamtse.SequenceTag.Length, indexoflastchangemtse, indexoflastchangemtse + lastchangeaamtse.SequenceTag.Length, true, aminoacids, HaveKnowMods, ref psdms);
+                                                            true, sequencewithgaps, true, indexoffirstchangemtse, indexoffirstchangemtse + firstchangeaamtse.SequenceTag.Length, indexoflastchangemtse, indexoflastchangemtse + lastchangeaamtse.SequenceTag.Length, true, aminoacids, HaveKnowMods, ref psdms, activation);
                             return firstgapstring;
                         }
                         modchecked = true;
@@ -4453,7 +4467,7 @@ namespace MSViewer.Classes
                             psdms = new List<PossibleMods>();
 
                             lastgapstring = CheckforMods2(sequencewithgaps, startmmss, endmmss, lastchangeaamtse.StartMonoMass, lastchangeaamtse.EndMonoMass, monomasslist, initialgap, finalgap, parentmass,
-                                                            true, sequencewithgaps, true, indexoffirstchangemtse, indexoffirstchangemtse + firstchangeaamtse.SequenceTag.Length, indexoflastchangemtse, indexoflastchangemtse + lastchangeaamtse.SequenceTag.Length, true, aminoacids, HaveKnowMods, ref psdms);
+                                                            true, sequencewithgaps, true, indexoffirstchangemtse, indexoffirstchangemtse + firstchangeaamtse.SequenceTag.Length, indexoflastchangemtse, indexoflastchangemtse + lastchangeaamtse.SequenceTag.Length, true, aminoacids, HaveKnowMods, ref psdms, activation);
 
                             return lastgapstring;
                         }

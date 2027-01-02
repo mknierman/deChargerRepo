@@ -113,6 +113,22 @@ namespace MassSpectrometry
             return CanMerge(Parse(first), Parse(second));
         }
 
+        /// <summary>
+        /// A known override replaces the recorded activation; otherwise the recorded one is used.
+        /// </summary>
+        public static Activation Effective(Activation activationOverride, string recorded)
+        {
+            return activationOverride != Activation.Unknown ? activationOverride : Parse(recorded);
+        }
+
+        /// <summary>
+        /// ECD and ETD fragment mainly into c and z radical ions.
+        /// </summary>
+        public static bool UsesCzIons(Activation activation)
+        {
+            return activation == Activation.Ecd || activation == Activation.Etd;
+        }
+
         public static string ToDisplayName(Activation activation)
         {
             switch (activation)

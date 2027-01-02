@@ -911,6 +911,13 @@
                                                                             </DataGrid.CommandBindings>
                                                                             <DataGrid.Columns>
                                                                                 <DataGridTextColumn  Width="60" x:Name="dtSearchScans" IsReadOnly="True" Header="Scan(s)" CanUserResize="True" SortMemberPath="AppendedScanNumber" CanUserReorder="False" Binding="{Binding Path=ScanNumbers}" ></DataGridTextColumn>
+                                                                                <DataGridTextColumn Width="92" IsReadOnly="True" Header="Status" CanUserResize="True" CanUserReorder="False" Binding="{Binding Path=AutoScanStatus}">
+                                                                                    <DataGridTextColumn.ElementStyle>
+                                                                                        <Style TargetType="TextBlock">
+                                                                                            <Setter Property="ToolTip" Value="{Binding AutoScanError}" />
+                                                                                        </Style>
+                                                                                    </DataGridTextColumn.ElementStyle>
+                                                                                </DataGridTextColumn>
                                                                                 <!--SortMemberPath="{Binding Path=AppendedScanNumber}"-->
                                                                                 <DataGridTextColumn Width="60"  IsReadOnly="True" Header="Mass" CanUserResize="False" CanUserReorder="False" Binding="{Binding Path=ParentMass, StringFormat=F2 }"></DataGridTextColumn>
                                                                                 <DataGridTextColumn Width="60" IsReadOnly="True" Header="Z" CanUserResize="True" CanUserReorder="False" Binding="{Binding Path=Parentz_s}"></DataGridTextColumn>
@@ -940,6 +947,8 @@
                                                                                 </DataGridTextColumn>
                                                                                 <DataGridTextColumn Width="72" IsReadOnly="True" Binding="{Binding Path=ExpectValueForDisplay, StringFormat={}{0:0.00E+00}, TargetNullValue=''}" SortMemberPath="ExpectValue" CanUserReorder="False" CanUserSort="True" CanUserResize="True" x:Name="dtgrdtxtAutoScanExpectValue" Header="E value"></DataGridTextColumn>
                                                                                 <DataGridTextColumn Width="68" IsReadOnly="True" Binding="{Binding Path=DeltaMassVersusProtein, StringFormat=0.0000 }" CanUserResize="False" CanUserReorder="False" x:Name="dtgrdAStxtDeltaMass" Header="Delta Mass"></DataGridTextColumn>
+                                                                                <DataGridTextColumn Width="80" IsReadOnly="True" Binding="{Binding Path=NTermDeltaMass, StringFormat=0.0000}" CanUserResize="True" CanUserReorder="False" Header="N-term Delta"></DataGridTextColumn>
+                                                                                <DataGridTextColumn Width="80" IsReadOnly="True" Binding="{Binding Path=CTermDeltaMass, StringFormat=0.0000}" CanUserResize="True" CanUserReorder="False" Header="C-term Delta"></DataGridTextColumn>
                                                                                 <DataGridTemplateColumn x:Name="dttmpValidation" Header="Validation" Width="80" IsReadOnly="True" >
                                                                                     <DataGridTemplateColumn.CellTemplate>
                                                                                         <DataTemplate>

@@ -145,6 +145,25 @@ namespace MSViewer.Classes
             /// <param name="Sequence"></param>
             /// <param name="Monomasses"></param>
             /// <returns></returns>
+            /// <summary>
+            /// True when the activation is ECD or ETD, so the primary ion series are c and z radical.
+            /// </summary>
+            public static bool UsesCzIons(string activation)
+            {
+                if (string.IsNullOrWhiteSpace(activation))
+                    return false;
+                var parsed = MassSpectrometry.ActivationParser.Parse(activation);
+                if (parsed != MassSpectrometry.Activation.Unknown)
+                    return MassSpectrometry.ActivationParser.UsesCzIons(parsed);
+                var parts = activation.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(MassSpectrometry.ActivationParser.Parse).Distinct().ToList();
+                return parts.Count > 0 && parts.All(MassSpectrometry.ActivationParser.UsesCzIons);
+            }
+
+            /// <remarks>
+            /// For ECD and ETD the primary series (Bion, Yion and their match fields) carry c and z radical
+            /// ions, so every consumer scores and annotates the same series. See <see cref="BYCZIons.IsCzSeries"/>.
+            /// </remarks>
             public static List<BYCZIons> CalculateBYCZIon(string Sequence, List<double> Monomasses, double ParentMass, string ActivationType ,List<ModificationList> AllValidationModifications = null, double MatchTolerance = 0.00, SortedList<char, double> aa = null, bool isauto = false, Dictionary<double, double> CurrentMonomasses = null)
         {
             List<BYCZIons> AllIons = new List<BYCZIons>();
@@ -165,6 +184,12 @@ namespace MSViewer.Classes
             }
 
             double ion = new double();
+            bool czSeries = UsesCzIons(ActivationType);
+            double zOffset = Science.Proteomics.TagProteinFitter.ZRadicalOffsetFromY;
+            string nLabel = czSeries ? "C" : "B";
+            string cLabel = czSeries ? "Z\u2022" : "Y";
+            if (czSeries)
+                ion = Science.Proteomics.TagProteinFitter.CIonOffsetFromB;
 
             double cion = new double();
 
@@ -201,7 +226,7 @@ namespace MSViewer.Classes
 
             if (regex.IsMatch(sequences[0]))
             {
-                ion = Convert.ToDouble(sequences[0]);
+                ion = ion + Convert.ToDouble(sequences[0]);
                 cion = cion + Convert.ToDouble(sequences[0]);
             }
 
@@ -352,6 +377,7 @@ namespace MSViewer.Classes
                                         AminoAcid = tempseq.TrimEnd(),
                                         BionNumber = count,
                                         ActivationType = ActivationType,
+                                        IsCzSeries = czSeries,
                                         BorYIon = count,
                                         CionNumber = count,
                                         CorZIon = count,
@@ -361,8 +387,8 @@ namespace MSViewer.Classes
                                         bh2oion = Math.Round(ion - Molecules.Water, 5),
                                         bh2oioncolor = Monomasses.Any(a => Math.Abs(a - (ion- Molecules.Water)) <= PPM.CurrentPPMbasedonMatchList((ion - Molecules.Water), MatchTolerance)),
                                         bionerror = bionerror,/// Monomasses.Any(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)) ? Monomasses.Where(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)).Select(a => a - ion).First() : 100,
-                                        BionDescription = "B" + Convert.ToString(count) + " " + PPM.CalculatePPM(ion, Monomasses.Any(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)) ? Monomasses.Where(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)).Select(a => a - ion).First() : 100),
-                                        BionDaltonDescription = "B" + Convert.ToString(count) + " " + (Monomasses.Any(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)) ? Monomasses.Where(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)).Select(a => a - ion).First() : 100),
+                                        BionDescription = nLabel + Convert.ToString(count) + " " + PPM.CalculatePPM(ion, Monomasses.Any(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)) ? Monomasses.Where(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)).Select(a => a - ion).First() : 100),
+                                        BionDaltonDescription = nLabel + Convert.ToString(count) + " " + (Monomasses.Any(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)) ? Monomasses.Where(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(ion, MatchTolerance)).Select(a => a - ion).First() : 100),
                                         bnh3ion = Math.Round(ion - Molecules.Ammonia, 5),
                                         bnh3ioncolor = Monomasses.Any(a => Math.Abs(a - (ion - Molecules.Ammonia)) <= PPM.CurrentPPMbasedonMatchList((ion - Molecules.Ammonia), MatchTolerance)),
                                         cioncolor = cionerror == 100 ? false : ((Math.Abs(PPM.CalculatePPM(ParentMass, cionerror)) < Properties.Settings.Default.FragementIonTolerance)), //Monomasses.Any(a => Math.Abs(a - ion) <= PPM.CurrentPPMbasedonMatchList(cion, MatchTolerance)),
@@ -408,8 +434,8 @@ namespace MSViewer.Classes
                 }
 
                 count = AllIons.Count - 1;
-                ion = 0;
-                cion = 0;
+                ion = czSeries ? zOffset : 0;
+                cion = Molecules.Water + zOffset;
                 //if (regex.IsMatch(sequences[0]))
                 //{
                 //    ion = Convert.ToDouble(sequences[0]);
@@ -546,13 +572,13 @@ namespace MSViewer.Classes
 
                                     if (Monomasses.Any(a => Math.Abs(a - (ion + Molecules.Water)) <= PPM.CurrentPPMbasedonMatchList((ion + Molecules.Water), MatchTolerance)))
                                     {
-                                        AllIons[count].YionDescription = "Y" + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].yionPPM);
-                                        AllIons[count].YionDaltonDescription = "Y" + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].yionerror);
+                                        AllIons[count].YionDescription = cLabel + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].yionPPM);
+                                        AllIons[count].YionDaltonDescription = cLabel + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].yionerror);
                                     }
                                     if (Monomasses.Any(a => Math.Abs(a - (Zion)) <= PPM.CurrentPPMbasedonMatchList((Zion), MatchTolerance)))
                                     {
-                                        AllIons[count].ZionDescription = "Y" + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].zionPPM);
-                                        AllIons[count].ZionDaltonDescription = "Y" + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].zionerror);
+                                        AllIons[count].ZionDescription = "Z" + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].zionPPM);
+                                        AllIons[count].ZionDaltonDescription = "Z" + Convert.ToString(c) + " " + Convert.ToString(AllIons[count].zionerror);
                                     }
                                 }
                                 c = c + 1;
@@ -565,6 +591,18 @@ namespace MSViewer.Classes
                 }
 
 
+
+            if (czSeries)
+            {
+                // The b/y neutral-loss series do not apply to c and z radical ions.
+                foreach (var row in AllIons)
+                {
+                    row.bh2oioncolor = false;
+                    row.bnh3ioncolor = false;
+                    row.yh2oioncolor = false;
+                    row.ynh3ioncolor = false;
+                }
+            }
 
             return AllIons;
         }
@@ -638,6 +676,13 @@ namespace MSViewer.Classes
                     return false;
                 }
             }
+
+            /// <summary>True when Bion/Yion hold c and z radical ions.</summary>
+            public bool IsCzSeries { get; set; }
+
+            public string NTermIonLabel { get { return IsCzSeries ? "C" : "B"; } }
+
+            public string CTermIonLabel { get { return IsCzSeries ? "Z\u2022" : "Y"; } }
 
             public string ActivationType
             {

@@ -54,6 +54,12 @@ namespace Science.Proteomics
         public int AlignmentLength { get; set; }
 
         public bool IsReverse { get; set; }
+
+        public bool IsBlast { get; set; }
+
+        public int MismatchCount { get; set; }
+
+        public int MismatchRunCount { get; set; }
     }
 
     sealed class PreparedTag
@@ -75,15 +81,30 @@ namespace Science.Proteomics
     {
         public static List<ProteinHit> Search(IEnumerable<string> tags, IList<FastaRecord> fasta, bool useBlast, BlastClient client = null, int minLength = 4, CancellationToken cancellationToken = default(CancellationToken))
         {
-            if (useBlast)
-            {
-                if (client == null)
-                    client = new BlastClient();
-                Index(fasta, client);
-                return Blast(tags, fasta, client, minLength, cancellationToken);
-            }
+            var exact = Exact(tags, fasta, minLength, cancellationToken);
+            if (exact.Count > 0 || !useBlast)
+                return exact;
 
-            return Exact(tags, fasta, minLength, cancellationToken);
+            if (client == null)
+                client = new BlastClient();
+            Index(fasta, client);
+            return BlastMatchPolicy.KeepAllowed(Blast(tags, fasta, client, minLength, cancellationToken));
+        }
+
+        /// <summary>
+        /// Exact protein match first. BLAST runs only when no tag has an exact hit.
+        /// </summary>
+        public static ProteinHit MatchScan(IEnumerable<string> tags, IList<FastaRecord> fasta, bool useBlast, BlastClient client, int minLength, CancellationToken cancellationToken)
+        {
+            var exact = Exact(tags, fasta, minLength, cancellationToken);
+            var exactHit = TopHit(exact);
+            if (exactHit != null)
+                return exactHit;
+            if (!useBlast)
+                return null;
+            if (client == null)
+                throw new ArgumentNullException("client");
+            return BlastMatchPolicy.SelectBest(Blast(tags, fasta, client, minLength, cancellationToken));
         }
 
         public static void Index(IList<FastaRecord> fasta, BlastClient client)
@@ -125,7 +146,10 @@ namespace Science.Proteomics
                         AlignmentLength = tag.ExactQuery.Length,
                         PercentIdentity = 100,
                         ExpectValue = 0,
-                        IsReverse = tag.IsReverse
+                        IsReverse = tag.IsReverse,
+                        IsBlast = false,
+                        MismatchCount = 0,
+                        MismatchRunCount = 0
                     });
                 }
             }
@@ -189,8 +213,11 @@ namespace Science.Proteomics
                     QueryStart = hit.QueryStart,
                     QueryEnd = hit.QueryEnd,
                     AlignmentLength = hit.AlignmentLength,
-                    IsReverse = tag.IsReverse
+                    IsReverse = tag.IsReverse,
+                    IsBlast = true,
+                    MismatchCount = hit.NumberofMismatches
                 });
+                BlastMatchPolicy.Measure(results[results.Count - 1]);
             }
 
             return results;

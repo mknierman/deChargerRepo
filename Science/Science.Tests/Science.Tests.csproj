@@ -21,5 +21,13 @@
       <Link>IsotopeCalcTests.txt</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="Fixtures\precursor-header.mzML">
+      <Link>precursor-header.mzML</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Fixtures\feqyak-ms2.mzML">
+      <Link>feqyak-ms2.mzML</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 </Project>
