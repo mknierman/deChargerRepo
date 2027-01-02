@@ -350,6 +350,8 @@ public class AgilentProvider : IMSProvider, IDisposable
 
             //if this.ScanType == 
 
+            lock (this)
+            {
             IMsdrPeakFilter filter1 = new MsdrPeakFilter();
             //filter1.AbsoluteThreshold = 10;
 
@@ -403,6 +405,7 @@ public class AgilentProvider : IMSProvider, IDisposable
 
 
             return new PointSet(spec2.XArray, spec2.YArray);
+            }
         }
     }
 
@@ -556,6 +559,7 @@ public class AgilentProvider : IMSProvider, IDisposable
             return spectra[scan].MSLevel == MSLevel.MSMS ? spectra[scan].MZOfInterest : (double?)null;
 
 
+
             IBDASpecData spec = dataAccess.GetSpectrum(spectra[scan].RetentionTime, MSScanType.ProductIon, IonPolarity.Mixed, IonizationMode.Unspecified, null);
 
             int precursorCount = 0;
@@ -601,6 +605,11 @@ public class AgilentProvider : IMSProvider, IDisposable
         }
 
         //throw new NotImplementedException();
+    }
+
+    public int? ParentCharge(int scan)
+    {
+        return null;
     }
 
     //public List<SpecPointCollection> ThermoRange(int startvalue, int endvalue, string startFilter = "")
@@ -754,7 +763,7 @@ public class AgilentProvider : IMSProvider, IDisposable
             {
                 if (cToken != default(CancellationToken) && cToken.IsCancellationRequested) return mspec;
 
-                if (i < startScan || i > endScan) continue;
+                if (i < startScan || (endScan > 0 && i > endScan)) continue;
 
                 //cluster = DetectParentIon(i);
 
@@ -771,6 +780,7 @@ public class AgilentProvider : IMSProvider, IDisposable
                     Intensity = (float)spectra[i].Tic,
                     RelativeIntensity = (float)spectra[i].Tic,
                     MsLevel = (SpecMsLevel)spectra[i].MSLevel,
+                    Activation = spectra[i].MSLevel == MSLevel.MS ? null : GetActivationType(i),
                     DataSource = this
                 });
                 //}
@@ -959,6 +969,11 @@ public class AgilentProvider : IMSProvider, IDisposable
             if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
             sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber, useProductScan);
+            if (sInfo.ParentIon != null)
+            {
+                sInfo.ParentZ = sInfo.ParentIon.Z;
+                sInfo.ParentMass = sInfo.ParentIon.MonoMass;
+            }
         }
         catch (Exception ex)
         {
@@ -1002,8 +1017,10 @@ public class AgilentProvider : IMSProvider, IDisposable
         }
         else
         {
-            spinfo.ParentZ = sInfo.ParentZ;
-            spinfo.ParentMass = sInfo.ParentMass;
+            if (sInfo.ParentZ.HasValue)
+                spinfo.ParentZ = sInfo.ParentZ;
+            if (sInfo.ParentMass.HasValue)
+                spinfo.ParentMass = sInfo.ParentMass;
         }
         sInfo = spinfo;
         return spinfo;
@@ -1181,6 +1198,7 @@ public class AgilentProvider : IMSProvider, IDisposable
                 Title = "None",  //rms.Scans[scanNumber].Title,
                 IsParentScan = scaninfo.MSLevel == MSLevel.MS ? true : false, /// rms.Scans[scanNumber].ScanType == "MS1" ? true : false,
                 MsLevel = scaninfo.MSLevel == MSLevel.MS ? SpecMsLevel.MS : SpecMsLevel.MSMS, /// rms.Scans[scanNumber].ScanType == "MS1" ? SpecMsLevel.MS : SpecMsLevel.MSMS
+                Activation = scaninfo.MSLevel == MSLevel.MS ? null : GetActivationType(scanNumber)
             };
         }
     }

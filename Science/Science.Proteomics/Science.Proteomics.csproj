@@ -9,7 +9,7 @@
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>Science.Proteomics</RootNamespace>
     <AssemblyName>Science.Proteomics</AssemblyName>
-    <TargetFrameworkVersion>v4.5.2</TargetFrameworkVersion>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <SccProjectName>SAK</SccProjectName>
     <SccLocalPath>SAK</SccLocalPath>
@@ -27,6 +27,7 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <Prefer32Bit>false</Prefer32Bit>
+      <LangVersion>7.3</LangVersion>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
     <DebugType>pdbonly</DebugType>
@@ -36,6 +37,7 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <Prefer32Bit>false</Prefer32Bit>
+      <LangVersion>7.3</LangVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Test|AnyCPU'">
     <DebugSymbols>true</DebugSymbols>
@@ -85,8 +87,34 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="ActivationScanFilter.cs" />
     <Compile Include="AminoAcidHelpers.cs" />
+    <Compile Include="AutoScanConcurrency.cs" />
+    <Compile Include="AutoScanJob.cs" />
+    <Compile Include="AutoScanStatus.cs" />
+    <Compile Include="BlastMatchPolicy.cs" />
+    <Compile Include="FastaReader.cs" />
+    <Compile Include="FindSequenceTags.cs" />
+    <Compile Include="InitialAA.cs" />
+    <Compile Include="ParentMassMapper.cs" />
+    <Compile Include="PrecursorCutoff.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="ProteinSearch.cs" />
+    <Compile Include="ResidueMassTable.cs" />
+    <Compile Include="ScanAutoMerger.cs" />
+    <Compile Include="SequenceTagger.cs" />
+    <Compile Include="TagProteinFitter.cs" />
+    <Compile Include="TagSelector.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MassSpectrometry\MassSpectrometry.csproj">
+      <Project>{01E6D5DA-91CD-4327-9512-3C71434F2A70}</Project>
+      <Name>MassSpectrometry</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Science.Blast\Science.Blast.csproj">
+      <Project>{4868A1B2-E164-49D1-87FD-1E133D4359FC}</Project>
+      <Name>Science.Blast</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 

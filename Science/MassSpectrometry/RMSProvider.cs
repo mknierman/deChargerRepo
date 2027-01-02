@@ -171,7 +171,6 @@ public partial class RMSProvider : IMSProvider
         return rms.Scans[scan].ParentCharge;
     }
 
-
     public string ScanType(int scan)
     {
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
@@ -370,7 +369,8 @@ public partial class RMSProvider : IMSProvider
                             Title = sc.Title,
                             Intensity = sc.IonCurrent.Value,
                             RelativeIntensity = sc.IonCurrent.Value,
-                            MsLevel = sc.ScanType == "MS2" ? SpecMsLevel.MSMS : SpecMsLevel.MS
+                            MsLevel = sc.ScanType == "MS1" ? SpecMsLevel.MS : SpecMsLevel.MSMS,
+                            Activation = sc.Activation
                         });
                     }
                 }
@@ -389,7 +389,12 @@ public partial class RMSProvider : IMSProvider
 
         if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
-        sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber);
+        sInfo.ParentIon = DetectParentIon(sInfo.ScanNumber, useProductScan);
+        if (sInfo.ParentIon != null)
+        {
+            sInfo.ParentZ = sInfo.ParentIon.Z;
+            sInfo.ParentMass = sInfo.ParentIon.MonoMass;
+        }
     }
 
     /// <summary>
@@ -421,8 +426,10 @@ public partial class RMSProvider : IMSProvider
         }
         else
         {
-            spinfo.ParentZ = sInfo.ParentZ;
-            spinfo.ParentMass = sInfo.ParentMass;
+            if (sInfo.ParentZ.HasValue)
+                spinfo.ParentZ = sInfo.ParentZ;
+            if (sInfo.ParentMass.HasValue)
+                spinfo.ParentMass = sInfo.ParentMass;
         }
         sInfo = spinfo;
         return spinfo;
@@ -438,7 +445,7 @@ public partial class RMSProvider : IMSProvider
     /// </summary>
     /// <param name="scanNumber"></param>
     /// <returns></returns>
-    public Cluster DetectParentIon(int scanNumberOfMs2)
+    public Cluster DetectParentIon(int scanNumberOfMs2, bool useProductScan = false)
     {
 
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
@@ -448,6 +455,13 @@ public partial class RMSProvider : IMSProvider
         Debug.Print("Detecting Parent of " + scanNumberOfMs2);
 
         if (this.ScanType(scanNumberOfMs2) != "MS2") return null;
+
+        if (useProductScan)
+        {
+            var productParent = DetectParentFromProductScan(scanNumberOfMs2);
+            if (productParent != null)
+                return productParent;
+        }
 
         //if (sInfo.ParentZ.HasValue && sInfo.ParentMass.HasValue) return;
 
@@ -567,9 +581,8 @@ public partial class RMSProvider : IMSProvider
                 }
                 catch (Exception ex)
                 {
-                    throw new Exception(ex.Message + ", scanNum: " + parentScanNumber.Value + ", parentmz: " + parentmz.Value);
-
-
+                    Debug.Print("DetectParentIon failed. " + ex.Message + ", scanNum: " + parentScanNumber.Value + ", parentmz: " + parentmz.Value);
+                    return null;
                 }
 
 
@@ -587,6 +600,27 @@ public partial class RMSProvider : IMSProvider
             }
         }
 
+        return null;
+    }
+
+    Cluster DetectParentFromProductScan(int scanNumberOfMs2)
+    {
+        var parentmz = this.ParentMZ(scanNumberOfMs2);
+        try
+        {
+            double targetMZ = parentmz.HasValue ? parentmz.Value : 0;
+            if (targetMZ <= 0)
+                return null;
+            var range = this[scanNumberOfMs2].Range(targetMZ - 3d, targetMZ + 3d).ToPointSet(k => k.Key, v => v.Value);
+            var ions = new ChargeDetector(range).DetectChargeStates(MassTolerance) ?? new List<Cluster>();
+            var candidates = ions.Where(p => p.Peaks != null && p.Peaks.Where(x => x.IsCorePeak && Math.Abs(targetMZ - x.MZ) < 0.05).Any());
+            if (candidates.Any())
+                return candidates.MaxBy(c => c.Intensity * (c.Peaks.Where(p => p.IsCorePeak).Count() * .25));
+        }
+        catch (Exception ex)
+        {
+            Debug.Print("Product-scan parent detection failed for scan " + scanNumberOfMs2 + ": " + ex.Message);
+        }
         return null;
     }
 
@@ -644,14 +678,14 @@ public partial class RMSProvider : IMSProvider
     {
         Debug.Print("Method Call to " + System.Reflection.MethodBase.GetCurrentMethod().Name);
 
-       // lock (this)
-       // {
+        lock (this)
+        {
             if (!rms.Scans.Any()) return null;
 
             //if (this.ParentMZ(scanNumber).HasValue == false) return null;
             if (this.ScanType(scanNumber) != "MS2") return null;
 
-            return new SpectrumInfo
+            var info = new SpectrumInfo
             {
                 ParentIon = DetectParentIon(scanNumber),
                 Intensity = rms.Scans[scanNumber].IonCurrent.Value,
@@ -663,7 +697,13 @@ public partial class RMSProvider : IMSProvider
                 MsLevel = rms.Scans[scanNumber].ScanType == "MS1" ? SpecMsLevel.MS : SpecMsLevel.MSMS,
                 Activation = rms.Scans[scanNumber].Activation
             };
-        //}
+            if (info.ParentIon != null)
+            {
+                info.ParentZ = info.ParentIon.Z;
+                info.ParentMass = info.ParentIon.MonoMass;
+            }
+            return info;
+        }
     }
 
 
@@ -672,13 +712,14 @@ public partial class RMSProvider : IMSProvider
         lock (this)
         {
             if (!rms.Scans.Any()) return string.Empty;
-
-            var cluster = DetectParentIon(scanNumber);
-            if (cluster != null)
+            try
             {
-                return rms.Scans[scanNumber].Activation;
+                return rms.Scans[scanNumber].Activation ?? string.Empty;
             }
-            return string.Empty;
+            catch
+            {
+                return string.Empty;
+            }
         }
     }
 
@@ -709,7 +750,7 @@ public partial class RMSProvider : IMSProvider
 
                 cluster = DetectParentIon(sc.ScanNumber.Value);
 
-                mspec.Add(new SpectrumInfo
+                var info = new SpectrumInfo
                 {
                     ParentIon = cluster,
                     RetentionTime = sc.StartTime,
@@ -721,7 +762,13 @@ public partial class RMSProvider : IMSProvider
                     MsLevel = sc.ScanType == "MS1" ? SpecMsLevel.MS : SpecMsLevel.MSMS,
                     Activation = rms.Scans[sc.ScanNumber.Value].Activation,
                     DataSource = this
-                });
+                };
+                if (info.ParentIon != null)
+                {
+                    info.ParentZ = info.ParentIon.Z;
+                    info.ParentMass = info.ParentIon.MonoMass;
+                }
+                mspec.Add(info);
             }
 
             #region sorting
@@ -794,7 +841,10 @@ public partial class RMSProvider : IMSProvider
             //try
             //{
 
-            return rms.Scans[scan].Points.ToPointSet(k => k.MZ, v => v.Intensity, rms.Scans[scan].Title);
+            lock (this)
+            {
+                return rms.Scans[scan].Points.ToPointSet(k => k.MZ, v => v.Intensity, rms.Scans[scan].Title);
+            }
             //}
             //catch
             //{

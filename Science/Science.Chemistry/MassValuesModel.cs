@@ -17,20 +17,11 @@
 //-----------------------------------------------------------------------
 
 using System;
-using System.Net;
-
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.ComponentModel;
 using System.Xml.Serialization;
 using System.IO;
 using Ionic.Zip;
-using System.Xml;
-using System.Collections.ObjectModel;
-using System.Reflection;
-using System.Windows;
-using System.Windows.Resources;
 
 namespace Science.Chemistry
 {
@@ -47,66 +38,37 @@ namespace Science.Chemistry
         }
 
         /// <summary>
-        /// Reads information from an embedded resource.
-        /// In VS, set the type of the file in solution explorer to "Embedded Resource"
-        /// <example>
-        /// bytes = ReadBytesFromStream("MyTestProgram.SomeDataFile.xml")
-        /// </example>
+        /// Opens MassValues.zip from an embedded resource, or from a file next to this assembly.
+        /// Does not use WPF pack URIs so this library can load in a console or test host.
         /// </summary>
-        /// <param name="streamName"></param>
-        /// <returns></returns>
-        private byte[] ReadBytesFromStream(string streamName)
+        static Stream OpenMassValuesZipStream()
         {
-            using (System.IO.Stream stream = this.GetType().Assembly.GetManifestResourceStream(streamName))
+            var assembly = typeof(MassValuesModel).Assembly;
+            var resourceName = assembly.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith("MassValues.zip", StringComparison.OrdinalIgnoreCase));
+            if (resourceName != null)
             {
-                byte[] result = new byte[stream.Length];
-                stream.Read(result, 0, (int)stream.Length);
-                return result;
+                var embedded = assembly.GetManifestResourceStream(resourceName);
+                if (embedded != null)
+                    return embedded;
             }
+
+            var directory = Path.GetDirectoryName(assembly.Location);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                var besideAssembly = Path.Combine(directory, "MassValues.zip");
+                if (File.Exists(besideAssembly))
+                    return File.OpenRead(besideAssembly);
+            }
+
+            throw new FileNotFoundException(
+                "MassValues.zip was not found as an embedded resource or next to Science.Chemistry.dll.");
         }
 
         MassValuesModel()
         {
-            #region Serialization test
-            //// Serialize to XML
-            //AminoAcids = new List<AminoAcid>();
-
-            //AminoAcids.Add(new AminoAcid() { Abbreviation = "X", Name = "Test NAme", Symbol = "AAA", Composition = "C6H2O2" });
-
-            //var m2 = new MemoryStream();
-            
-            //XMLUtility<List<AminoAcid>>.Write(AminoAcids.ToList(), m2);
-
-            //StreamReader reader = new StreamReader(m2);
-            //string text = reader.ReadToEnd();
-            //System.Diagnostics.Debug.WriteLine(text);
-
-            //m2.Position = 0;
-
-            ////Deserialize from XML stream
-            //AminoAcids = new List<AminoAcid>(XMLUtility<List<AminoAcid>>.Read(m2));
-            #endregion
-
-            // Based on: http://www.silverlightexamples.net/post/How-to-Get-Files-From-Resources-in-Silverlight-20.aspx
-
-            StreamResourceInfo sr = Application.GetResourceStream(new Uri("Science.Chemistry;component/MassValues.zip", UriKind.Relative));
-            var x = sr.Stream;
-
-
-            //StreamResourceInfo sr2 = Application.GetResourceStream(new Uri("MassValues.zip", UriKind.Relative));
-            //var y = sr2.Stream;
-
-
-            //var b = ReadBytesFromStream("Resources/MassValues.zip");
-
-            //var r = Application.Current.Resources["MassValues.zip"];
-            //var a = Assembly.GetExecutingAssembly();
-
-            //var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Resources/MassValues.zip");
-
-
-            //using (var zip1 = ZipFile.Read(Application.GetResourceStream(new Uri("MassValues.zip", UriKind.Relative)).Stream))
-            using (var zip1 = ZipFile.Read(x))
+            using (var zipStream = OpenMassValuesZipStream())
+            using (var zip1 = ZipFile.Read(zipStream))
             {
                 if (zip1.Any(f => f.FileName == "AminoAcids.xml")) 
                 {

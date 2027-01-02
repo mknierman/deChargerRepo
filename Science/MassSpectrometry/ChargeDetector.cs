@@ -198,7 +198,7 @@ public class ChargeDetector
         {
             foreach (var peak in t)
             {
-                currentCluster = new Cluster() { Peaks = new ListOfClusterPeak(), Z = aCharge, _monoMZ = peak.Key, Score = 301 };
+                currentCluster = new Cluster() { Peaks = new ListOfClusterPeak(), Z = aCharge, _monoMZ = peak.Key, Score = 301, IsoPattern = new double[0] };
                 currentCluster.Peaks.Add(new ClusterPeak() { MZ = peak.Key, Z = aCharge, Index = 0, IsCorePeak = true, Intensity = peak.Value });
                 finalResult.Add(currentCluster);
             }
@@ -404,7 +404,14 @@ public class ChargeDetector
             //    window.Add(mzList.Keys[i], mzList[mzList.Keys[i]]);
 
             currentCluster.Peaks = new ListOfClusterPeak(distribution.Values);
-            currentCluster.SetMonoAndCorePeaks();
+            try
+            {
+                currentCluster.SetMonoAndCorePeaks();
+            }
+            catch
+            {
+                continue;
+            }
 
             // Find the Core peak group that contains the initial peak (aPeak)
 

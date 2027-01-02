@@ -133,6 +133,7 @@ namespace MSViewer
         private List<AminoAcidMatch> MassFlags = new List<AminoAcidMatch>();
 
         private CancellationTokenSource cTokenSource = null;
+        private bool autoScanRunning = false;
 
         /// <summary>
         /// Used to set scaling based on forward or reverse spectrum is selected
@@ -193,6 +194,14 @@ namespace MSViewer
         /// Other chromatogram tabs are unaffected.
         /// </summary>
         private bool _ticSelectRangeMode = false;
+
+        // Visifire zoom/select drags do not CaptureMouse, so a button-up outside the
+        // plot never reaches PlotAreaCanvas. Capture the plot canvas for the drag and
+        // release only after Visifire has finished its own MouseLeftButtonUp.
+        private bool _chromLeftDragActive = false;
+        private Chart _chromDragChart = null;
+        private Canvas _chromDragCanvas = null;
+        private Canvas _chromHookedCanvas = null;
 
         private bool monosfound = false;
 
@@ -390,6 +399,8 @@ namespace MSViewer
                 if (App.Log != null) App.Log.WriteEntry("Starting DeCharger", EventLogEntryType.Information);
 
                 InitializeComponent();
+
+                PreviewMouseLeftButtonUp += MainWindow_PreviewMouseLeftButtonUp;
 
                 HideAllViews();
 
@@ -1872,11 +1883,7 @@ namespace MSViewer
         /// </summary>
         private static void EnsurePreLabileMappingDefaults(SearchSummary sqssrlst)
         {
-            if (sqssrlst.CurrentSettings == null)
-                sqssrlst.CurrentSettings = new Settings();
-
-            // Pre-labile SSR never wrote this flag; treat missing/default as classic mapping.
-            sqssrlst.CurrentSettings.LabileLossMapping = false;
+            SsrWorkspaceFormat.EnsurePreLabileMappingDefaults(sqssrlst);
         }
 
         /// <summary>
@@ -2608,25 +2615,36 @@ namespace MSViewer
             string filter = string.Empty;
             bool sequenceset = false;
 
-            ///Separating the Sequence and filter.
-            ///If the term contains only the amino acids entered and is capitalized then
-            ///it is a sequence. If not otherwise its part of the filter.
-            foreach (string st in searchtext)
+            // Pasted FASTA fragments often include wrapping whitespace or mixed case.
+            // If the compact query is only amino-acid letters, treat the whole box as a sequence.
+            var compactQuery = Regex.Replace(Querystring ?? string.Empty, @"[\s\-_0-9]+", string.Empty);
+            if (Regex.IsMatch(compactQuery, @"^[A-Za-z*]+$") && compactQuery.Length >= 3)
             {
-                if (Regex.IsMatch(st, @"^[AC-IK-NP-TV-WY*]+$") && !sequenceset)
+                sequenceset = true;
+                sequenceforsearch = compactQuery.ToUpperInvariant();
+            }
+            else
+            {
+                ///Separating the Sequence and filter.
+                ///If the term contains only the amino acids entered then
+                ///it is a sequence. If not otherwise its part of the filter.
+                foreach (string st in searchtext)
                 {
-                    sequenceset = true;
-                    sequenceforsearch = st;
-                }
-                else
-                {
-                    if (st.Contains("*"))
+                    if (Regex.IsMatch(st, @"^[A-Za-z*]+$") && !sequenceset)
                     {
-                        filter += "\"" + st + "\"" + " ";
+                        sequenceset = true;
+                        sequenceforsearch = st.ToUpperInvariant();
                     }
                     else
                     {
-                        filter += st + " ";
+                        if (st.Contains("*"))
+                        {
+                            filter += "\"" + st + "\"" + " ";
+                        }
+                        else
+                        {
+                            filter += st + " ";
+                        }
                     }
                 }
             }
@@ -2643,12 +2661,12 @@ namespace MSViewer
                         List<string> blastsequences = new List<string>();
                         blastsequences.Add(sequenceforsearch);
                         bool count = false;
-                        e.Result = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ != null ? currentparent.ParentZ.Value : 0, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0, false, blastsequences); ///.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
+                        e.Result = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ != null ? currentparent.ParentZ.Value : 0, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0, false, blastsequences, false); ///.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
                     }
                     else
                     {
                         bool count = false;
-                        e.Result = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ != null ? currentparent.ParentZ.Value : 0, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0); ///.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
+                        e.Result = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ != null ? currentparent.ParentZ.Value : 0, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0, false, null, false); ///.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
                     }
                     //Dispatcher.Invoke(new Action(() =>
                     //    {
@@ -2735,7 +2753,7 @@ namespace MSViewer
                         List<string> blastsequences = new List<string>();
                         blastsequences.Add(sequenceforsearch);
                         bool count = false;
-                        tempSequence = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ == null ? 0 : currentparent.ParentZ.Value, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0, false, blastsequences); //.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
+                        tempSequence = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ == null ? 0 : currentparent.ParentZ.Value, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0, false, blastsequences, false); //.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
                     }
                     else
                     {
@@ -2751,7 +2769,7 @@ namespace MSViewer
                         else
                         {
                             bool count = false;
-                            tempSequence = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ == null ? 0 : currentparent.ParentZ.Value, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0); ///.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
+                            tempSequence = SearchforSequence(sequenceforsearch, sqsalldenovotgs, CurrentIons, currentparent.ParentZ == null ? 0 : currentparent.ParentZ.Value, currentparent.ScanNumber, ref count, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0, false, null, false); ///.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
                         }
                     }
                     //tempSequence = new List<SequenceSearch>(dbsequences);
@@ -2818,7 +2836,7 @@ namespace MSViewer
                 //}));
                 IEnumerable<MSViewer.SearchResult> tempSequence = SearchforSequenceandfilter(sequenceforsearch, filter, sqsalldenovotgs, CurrentIons, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0); // IF there are both sequence and filter use this method  ///.Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength).ToList()
 
-                e.Result = tempSequence.OrderByDescending(a => Math.Abs(a.YellowandGreenTagHits));
+                e.Result = SortSequenceSearchforFilter(tempSequence, CurrentSpectrum.ParentIon != null ? CurrentSpectrum.ParentIon.MonoMass : 0);
 
                 //Dispatcher.Invoke(new Action(() =>
                 //{
@@ -3120,24 +3138,32 @@ namespace MSViewer
         /// Finding sequences or highlighting them based on different sources
         /// </summary>
         /// <param name="sequence"></param>
-        private IEnumerable<SearchResult> SearchforSequence(string sequence, IEnumerable<FindSequenceTags.SequenceTag> currentTags, IEnumerable<Cluster> ions, int ParentZ, string ScanNumbers, ref bool totalcount, double parentMass = 0, bool Dontshowall = false, IEnumerable<string> BlastSequences = null)
+        private IEnumerable<SearchResult> SearchforSequence(string sequence, IEnumerable<FindSequenceTags.SequenceTag> currentTags, IEnumerable<Cluster> ions, int ParentZ, string ScanNumbers, ref bool totalcount, double parentMass = 0, bool Dontshowall = false, IEnumerable<string> BlastSequences = null, bool filterByPrecursorMass = true)
         {
+            IEnumerable<string> blastQueries = BlastSequences;
+            if ((blastQueries == null || !blastQueries.Any()) && currentTags != null)
+                blastQueries = currentTags.Select(t => t.Sequence);
+
+            List<SearchResult> hits;
             ///The default value being false we search using the database
             if (!DechargerVM.UseFasta)
             {
-                return SortSequenceSearch(SearchforSequenceUsingDatabase(sequence, currentTags, ions, parentMass, ParentZ, ScanNumbers, ref totalcount, null, Dontshowall), parentMass);
+                hits = SearchforSequenceUsingDatabase(sequence, currentTags, ions, parentMass, ParentZ, ScanNumbers, ref totalcount, null, Dontshowall);
+            }
+            else if (Properties.Settings.Default.UseBlast)
+            {
+                hits = SearchforSequenceUsingDatabase(sequence, currentTags, ions, parentMass, ParentZ, ScanNumbers, ref totalcount, App.lstFasta, Dontshowall, blastQueries);
             }
             else
             {
-                if (Properties.Settings.Default.UseBlast)
-                {
-                    return SortSequenceSearch(SearchforSequenceUsingDatabase(sequence, currentTags, ions, parentMass, ParentZ, ScanNumbers, ref totalcount, App.lstFasta, Dontshowall, currentTags.Select(t => t.Sequence)), parentMass);
-                }
-                else
-                {
-                    return SortSequenceSearch(SearchforSequenceUsingDatabase(sequence, currentTags, ions, parentMass, ParentZ, ScanNumbers, ref totalcount, App.lstFasta, Dontshowall), parentMass);
-                }
+                hits = SearchforSequenceUsingDatabase(sequence, currentTags, ions, parentMass, ParentZ, ScanNumbers, ref totalcount, App.lstFasta, Dontshowall);
             }
+
+            // Proteins-tab lookup must return the FASTA entry even when precursor mass / coverage scoring would drop it.
+            if (!filterByPrecursorMass)
+                return SortSequenceSearchforFilter(hits, parentMass);
+
+            return SortSequenceSearch(hits, parentMass);
         }
 
         private SearchResult SearchforSequenceforList(string sequence, IEnumerable<FindSequenceTags.SequenceTag> currentTags, IEnumerable<Cluster> ions, int ParentZ, string ScanNumbers, ref bool totalcount, double parentMass = 0, bool Dontshowall = false, List<string> BlastSequences = null, string sequencesearchtextfromauto = null)
@@ -3178,7 +3204,7 @@ namespace MSViewer
             ///If the source is the FASTA file
             else
             {
-                return SortSequenceSearch(SearchforSequenceandfilterusingDBorFasta(sequence, filter, currentTags, ions, ParentMass, App.lstFasta), ParentMass);///.OrderByDescending(a => a.TagHits);///.Take(100);
+                return SortSequenceSearchforFilter(SearchforSequenceandfilterusingDBorFasta(sequence, filter, currentTags, ions, ParentMass, App.lstFasta), ParentMass);///.OrderByDescending(a => a.TagHits);///.Take(100);
             }
         }
 
@@ -3275,9 +3301,9 @@ namespace MSViewer
 
             int lengthofsequenceforsearch = sequenceforsearch.Count;
 
-            List<FindSequenceTags.SequenceTag> sqsfordbsrch = currentTags.ToList();/// == null ? new List<FindSequenceTags.SequenceTag>() : currentTags.Where(a => a.DatabaseHits != "0").ToList();
+            List<FindSequenceTags.SequenceTag> sqsfordbsrch = currentTags == null ? new List<FindSequenceTags.SequenceTag>() : currentTags.ToList();/// == null ? new List<FindSequenceTags.SequenceTag>() : currentTags.Where(a => a.DatabaseHits != "0").ToList();
 
-            var crntins = ions.OrderBy(a => a.MonoMass).ToList();
+            var crntins = (ions ?? Enumerable.Empty<Cluster>()).OrderBy(a => a.MonoMass).ToList();
 
             //var rvrscrntins = (from d in crntins.Where(a => a.MonoMass <= parentMass)
             //                   select new Cluster
@@ -3418,7 +3444,7 @@ namespace MSViewer
                                     //DeltaMass = dr["DeltaMass"] != DBNull.Value ? Math.Round(Convert.ToDouble(dr["DeltaMass"]), 4) : 0,
                                     sequencesfordbmatching = null,
                                     CurntIons = crntins != null ? crntins : new List<Cluster>(),
-                                    AllsqsTags = new List<MSViewer.FindSequenceTags.SequenceTag>(sqsfordbsrch),
+                                    AllsqsTags = new List<FindSequenceTags.SequenceTag>(sqsfordbsrch),
                                     ParentMass = parentMass,
                                     DontShowall = Dontshowall,
                                     ExpectValue = (Properties.Settings.Default.UseBlast && sequence.Length > 4) ? Convert.ToDouble(dr["eVal"]) : 0,
@@ -3514,7 +3540,7 @@ namespace MSViewer
                                     //DeltaMass = dr["DeltaMass"] != DBNull.Value ? Math.Round(Convert.ToDouble(dr["DeltaMass"]), 4) : 0,
                                     sequencesfordbmatching = null, //aminoacidsforsequence,
                                     CurntIons = crntins,
-                                    AllsqsTags = new List<MSViewer.FindSequenceTags.SequenceTag>(sqsfordbsrch),
+                                    AllsqsTags = new List<FindSequenceTags.SequenceTag>(sqsfordbsrch),
                                     ParentMass = parentMass,
                                     DontShowall = Dontshowall,
                                     ExpectValue = (Properties.Settings.Default.UseBlast && sequence.Length > 4) ? Convert.ToDouble(dr["eVal"]) : 0,
@@ -3587,69 +3613,80 @@ namespace MSViewer
 
                 if (Properties.Settings.Default.UseBlast && sequence.Length >= Properties.Settings.Default.SequenceTagLength && BlastSequences != null && BlastSequences.Any())
                 {
-                    Dictionary<Guid, string> hashcodesforblastsequences = new Dictionary<Guid, string>();
-                    StringBuilder stringbuilderlocal = new StringBuilder();
-                    Guid localhashcode = new Guid();
-                    string reversestring = string.Empty;
-                    Guid.NewGuid();
-                    foreach (string s in BlastSequences)
+                    try
                     {
-                        localhashcode = Guid.NewGuid();
-                        hashcodesforblastsequences.Add(localhashcode, s);
-                        stringbuilderlocal.Append(">" + localhashcode + "\n" + s + "\n");
-                        reversestring = ReverseString.Reverse(s);
-                        localhashcode = Guid.NewGuid();
-                        hashcodesforblastsequences.Add(localhashcode, reversestring);
-                        stringbuilderlocal.Append(">" + localhashcode + "\n" + reversestring + "\n");
+                        Dictionary<Guid, string> hashcodesforblastsequences = new Dictionary<Guid, string>();
+                        StringBuilder stringbuilderlocal = new StringBuilder();
+                        Guid localhashcode = new Guid();
+                        string reversestring = string.Empty;
+                        Guid.NewGuid();
+                        foreach (string s in BlastSequences)
+                        {
+                            if (string.IsNullOrWhiteSpace(s))
+                                continue;
+                            localhashcode = Guid.NewGuid();
+                            hashcodesforblastsequences.Add(localhashcode, s);
+                            stringbuilderlocal.Append(">" + localhashcode + "\n" + s + "\n");
+                            reversestring = ReverseString.Reverse(s);
+                            localhashcode = Guid.NewGuid();
+                            hashcodesforblastsequences.Add(localhashcode, reversestring);
+                            stringbuilderlocal.Append(">" + localhashcode + "\n" + reversestring + "\n");
+                        }
+
+                        var queryresult = hashcodesforblastsequences.Count == 0
+                            ? new List<clsBlastpResults>()
+                            : BlastP.BlastQueryResults(stringbuilderlocal);
+
+                        var sqs = new List<SearchResult>();
+
+                        sqs = (from FASTA f in App.lstFasta
+                               join clsBlastpResults cbp in queryresult on f.SequenceID equals cbp.SubjectSequenceID
+                               select new SearchResult
+                               {
+                                   ScanNumbers = ScanNumbers,// App.ParentDetails.ScanNumber,
+                                   ParentZ = ParentZ,/// App.ParentDetails.ParentZ != null ? (int)App.ParentDetails.ParentZ : 0,
+                                   Accession = f.Accession,
+                                   Description = f.Description,
+                                   Sequence = f.Sequence,
+                                   Species = f.Species,
+                                   PairMatch = hashcodesforblastsequences[Guid.Parse(cbp.QuerySequenceID)].Split(' ').ToList(), /// sequenceforsearch,
+                                   //Allthesequencetags = allsequencetags,
+                                   //Mass = 0,
+                                   //DeltaMass = 0,
+                                   sequencesfordbmatching = null,
+                                   CurntIons = crntins,
+                                   AllsqsTags = new List<FindSequenceTags.SequenceTag>(sqsfordbsrch),
+                                   ParentMass = parentMass,
+                                   DontShowall = Dontshowall,
+                                   //BlastTag = f.Sequence.Substring(cbp.SequenceStart - 1, cbp.SequenceEnd - (cbp.SequenceStart - 1)),
+                                   BlastTagStart = cbp.SequenceStart - 1,
+                                   BlastTagEnd = cbp.SequenceEnd,
+                                   ExpectValue = cbp.Expectvalue,
+                                   BlastedTagForTopProtein = sequence,
+                                   BlastQueryStart = cbp.QueryStart,
+                                   BlastQueryEnd = cbp.QueryEnd,
+                                   RetentionTime = MainPointProvider != null ? CalculateRetentionTime(ScanNumbers) : ""
+                               }).ToList();
+
+                        if (sqs.Any())
+                        {
+                            sqs = sqs.OrderByDescending(a => a.YellowandGreenTagHits).ToList();
+
+                            return sqs.DistinctBy(a => a.Accession).Where(a => a.PPM != double.NaN).ToList();
+                            //return sqs.DistinctBy(a => a.Accession + a.YellowandGreenTagHits).Where(a => a.PPM != double.NaN).ToList();
+                            //return sqs.DistinctBy(a => a.Accession + a.YellowandGreenTagHits).Where(a => a.VerifyBlastTag && a.PPM != double.NaN).ToList();
+                        }
                     }
-
-                    var queryresult = BlastP.BlastQueryResults(stringbuilderlocal);
-
-                    var sqs = new List<SearchResult>();
-
-                    sqs = (from FASTA f in App.lstFasta
-                           join clsBlastpResults cbp in queryresult on f.SequenceID equals cbp.SubjectSequenceID
-                           select new SearchResult
-                           {
-                               ScanNumbers = ScanNumbers,// App.ParentDetails.ScanNumber,
-                               ParentZ = ParentZ,/// App.ParentDetails.ParentZ != null ? (int)App.ParentDetails.ParentZ : 0,
-                               Accession = f.Accession,
-                               Description = f.Description,
-                               Sequence = f.Sequence,
-                               Species = f.Species,
-                               PairMatch = hashcodesforblastsequences[Guid.Parse(cbp.QuerySequenceID)].Split(' ').ToList(), /// sequenceforsearch,
-                               //Allthesequencetags = allsequencetags,
-                               //Mass = 0,
-                               //DeltaMass = 0,
-                               sequencesfordbmatching = null,
-                               CurntIons = crntins,
-                               AllsqsTags = new List<FindSequenceTags.SequenceTag>(sqsfordbsrch),
-                               ParentMass = parentMass,
-                               DontShowall = Dontshowall,
-                               //BlastTag = f.Sequence.Substring(cbp.SequenceStart - 1, cbp.SequenceEnd - (cbp.SequenceStart - 1)),
-                               BlastTagStart = cbp.SequenceStart - 1,
-                               BlastTagEnd = cbp.SequenceEnd,
-                               ExpectValue = cbp.Expectvalue,
-                               BlastedTagForTopProtein = sequence,
-                               BlastQueryStart = cbp.QueryStart,
-                               BlastQueryEnd = cbp.QueryEnd,
-                               RetentionTime = MainPointProvider != null ? CalculateRetentionTime(ScanNumbers) : ""
-                           }).ToList();
-
-                    if (sqs.Any())
+                    catch (Exception ex)
                     {
-                        sqs = sqs.OrderByDescending(a => a.YellowandGreenTagHits).ToList();
-
-                        return sqs.DistinctBy(a => a.Accession).Where(a => a.PPM != double.NaN).ToList();
-                        //return sqs.DistinctBy(a => a.Accession + a.YellowandGreenTagHits).Where(a => a.PPM != double.NaN).ToList();
-                        //return sqs.DistinctBy(a => a.Accession + a.YellowandGreenTagHits).Where(a => a.VerifyBlastTag && a.PPM != double.NaN).ToList();
+                        Debug.WriteLine("FASTA BLAST lookup failed, falling back to exact match: " + ex.Message);
                     }
                 }
-                else
+
                 {
                     // Filter FASTA List by species then by the specified sequence string
                     var sqs = from FASTA f in App.lstFasta
-                              where (sequenceforsearch.Any() == false || (f.ModifiedSequenceforL.Contains(sequence) || f.ModifiedSequenceforL.Contains(rvsrsequence)))
+                              where (sequenceforsearch.Any() == false || f.ContainsIsobaricFragment(sequence.Replace("%", string.Empty)) || sequenceforsearch.Any(part => f.ContainsIsobaricFragment(part)))
                               select f;
 
                     if (sequence == "")
@@ -3670,7 +3707,7 @@ namespace MSViewer
                                 //DeltaMass = Math.Abs(parentMass - fst.Mass),
                                 sequencesfordbmatching = null,
                                 CurntIons = crntins,
-                                AllsqsTags = new List<MSViewer.FindSequenceTags.SequenceTag>(sqsfordbsrch),
+                                AllsqsTags = new List<FindSequenceTags.SequenceTag>(sqsfordbsrch),
                                 ParentMass = parentMass,
                                 DontShowall = Dontshowall,
                                 BlastedTagForTopProtein = sequence,
@@ -3703,7 +3740,7 @@ namespace MSViewer
                                 //DeltaMass = Math.Abs(parentMass - fst.Mass),
                                 sequencesfordbmatching = null,
                                 CurntIons = crntins,
-                                AllsqsTags = new List<MSViewer.FindSequenceTags.SequenceTag>(sqsfordbsrch),
+                                AllsqsTags = new List<FindSequenceTags.SequenceTag>(sqsfordbsrch),
                                 ParentMass = parentMass,
                                 DontShowall = Dontshowall,
                                 BlastedTagForTopProtein = sequence,
@@ -3804,7 +3841,7 @@ namespace MSViewer
                                 // DeltaMass = dr["DeltaMass"] != DBNull.Value ? Math.Round(Convert.ToDouble(dr["DeltaMass"]), 4) : 0,
                                 sequencesfordbmatching = null, //aminoacidsforsequence,
                                 CurntIons = crntins,
-                                AllsqsTags = new List<MSViewer.FindSequenceTags.SequenceTag>(sqsfordbsrch),
+                                AllsqsTags = new List<FindSequenceTags.SequenceTag>(sqsfordbsrch),
                                 ParentMass = parentMass,
                                 DontShowall = Dontshowall,
                                 ExpectValue = Properties.Settings.Default.UseBlast ? Convert.ToDouble(dr["eVal"]) : 0,
@@ -4423,6 +4460,7 @@ namespace MSViewer
             //currentspectrumxaxisminvalue = Convert.ToDouble(e.XValue);
             // TIC Zoom mode (default): left-drag zooms. TIC Select-range / other chrom tabs: show range overlay.
             SelectingRange = ChromDragSelectsMs1Range(chart);
+            BeginChromLeftDragCapture(chart);
         }
 
         private void Chrom_MouseRightButtonDown(object sender, PlotAreaMouseButtonEventArgs e)
@@ -4442,51 +4480,78 @@ namespace MSViewer
         {
             Debug.WriteLine("mouse up");
 
-            var chart = (sender as PlotArea).Tag as Chart;
-            var selection = chart.TrendLines[2];
-            if (selection.StartValue == null && selection.EndValue == null) return;
-
-            //zoomthespectrum(sender, (double)(e.XValue), currentspectrumxaxisminvalue);
-            var pixelsSelected = 0d;
-
-            if (selection.StartValue != null)
+            var plotArea = sender as PlotArea;
+            var chart = plotArea != null ? plotArea.Tag as Chart : null;
+            if (chart == null || chart.TrendLines == null || chart.TrendLines.Count < 3)
             {
-                var selectionWidth = Math.Abs((double)e.XValue - (double)selection.StartValue);
-                // ViewMinimum/ViewMaximum keep click hit-testing correct while zoomed.
-                var viewWidth = Math.Abs((double)chart.AxesX[0].ViewMaximum - (double)chart.AxesX[0].ViewMinimum);
-                var pixelPerWidth = chart.AxesX[0].ActualWidth / viewWidth;
-
-                pixelsSelected = selectionWidth * pixelPerWidth;
+                SelectingRange = false;
+                return;
             }
 
-            if (pixelsSelected < PixelTolerance)
+            var selection = chart.TrendLines[2];
+            if (selection.StartValue == null && selection.EndValue == null)
+            {
+                SelectingRange = false;
+                return;
+            }
+
+            var pixelsSelected = 0d;
+
+            if (selection.StartValue != null && e != null && e.XValue != null && chart.AxesX != null && chart.AxesX.Count > 0)
+            {
+                try
+                {
+                    // ViewMinimum/ViewMaximum keep click hit-testing correct while zoomed.
+                    pixelsSelected = AxisRange.PixelsSelected(
+                        Convert.ToDouble(selection.StartValue),
+                        Convert.ToDouble(e.XValue),
+                        Convert.ToDouble(chart.AxesX[0].ViewMinimum),
+                        Convert.ToDouble(chart.AxesX[0].ViewMaximum),
+                        chart.AxesX[0].ActualWidth);
+                }
+                catch (Exception)
+                {
+                    pixelsSelected = 0;
+                }
+            }
+
+            if (AxisRange.IsClick(pixelsSelected, PixelTolerance))
             {
                 // Single point selected (works while zoomed; e.XValue is in axis/data coordinates)
-                //var newScanIndex = x.ScanIndex((float)(double)selection.EndValue);
-                CurrentScanRange.Start = CurrentScanRange.End = (float)(double)selection.EndValue;
+                var clickValue = selection.EndValue ?? selection.StartValue ?? (e != null ? e.XValue : null);
+                if (clickValue == null)
+                {
+                    selection.Opacity = 0;
+                    SelectingRange = false;
+                    return;
+                }
 
+                CurrentScanRange.Start = CurrentScanRange.End = (float)Convert.ToDouble(clickValue);
                 DisplayNewSpectrum(CurrentScanRange);
             }
             else if (!ChromDragSelectsMs1Range(chart))
             {
                 // TIC Zoom mode: drag-to-zoom is handled by Visifire OnZoom; do not also sum a scan range.
+                // Do not assign StartValue/EndValue = null: Visifire TrendLine calls GetType() on the new value and throws.
                 selection.Opacity = 0;
-                selection.StartValue = null;
-                selection.EndValue = null;
             }
             else
             {
                 // Range selected (TIC Select-range mode, or BPI/XIC/BPM)
-                //var startScanIndex = x.ScanIndex((float)(double)selection.StartValue);
-                //var endScanIndex = x.ScanIndex((float)(double)e.XValue);
-                CurrentScanRange.Start = Math.Min((double)selection.StartValue, (double)e.XValue);
-                CurrentScanRange.End = Math.Max((double)selection.StartValue, (double)e.XValue);
-
-                //DisplayNewSpectrum(CurrentScanRange, "Full ms ");
-                DisplayNewSpectrum(CurrentScanRange, string.Empty, SpecMsLevel.MS);  // only sum MS1 scans
+                double rangeStart, rangeEnd;
+                if (selection.StartValue != null && e != null && e.XValue != null &&
+                    AxisRange.TryNormalize(Convert.ToDouble(selection.StartValue), Convert.ToDouble(e.XValue), out rangeStart, out rangeEnd))
+                {
+                    CurrentScanRange.Start = rangeStart;
+                    CurrentScanRange.End = rangeEnd;
+                    DisplayNewSpectrum(CurrentScanRange, string.Empty, SpecMsLevel.MS);  // only sum MS1 scans
+                }
             }
 
             SelectingRange = false;
+            // Capture is released from the plot-canvas MouseLeftButtonUp hook, which
+            // runs after Visifire finishes zooming. Releasing here would drop capture
+            // before Visifire sees button-up when the pointer is outside the plot.
         }
 
         /// <summary>
@@ -4525,36 +4590,229 @@ namespace MSViewer
         /// </summary>
         private void ChromAxis_OnZoom(object sender, AxisZoomEventArgs e)
         {
-            // In Select-range mode ignore drag-zoom, but still honor toolbar Zoom Out / Unzoom.
-            if (_ticSelectRangeMode && !e.ShowAll && !e.ZoomOut) return;
-
-            var axis = sender as Visifire.Charts.Axis;
-            if (axis == null || e.MinValue == null || e.MaxValue == null) return;
-
-            double zoomMin = Convert.ToDouble(e.MinValue);
-            double zoomMax = Convert.ToDouble(e.MaxValue);
-            if (Math.Abs(zoomMax - zoomMin) < 0.0001) return;
-
-            axis.Zoom(zoomMin, zoomMax);
-
-            var chart = axis.Chart as Chart;
-            if (chart == null || chart.AxesY == null || chart.AxesY.Count == 0) return;
-
-            // Rescale Y to the visible RT window; clear on Unzoom/Show All for auto scale.
-            if (e.ShowAll)
+            try
             {
-                chart.AxesY[0].AxisMaximum = null;
-                return;
+                // In Select-range mode ignore drag-zoom, but still honor toolbar Zoom Out / Unzoom.
+                if (e == null) return;
+                if (_ticSelectRangeMode && !e.ShowAll && !e.ZoomOut) return;
+
+                var axis = sender as Visifire.Charts.Axis;
+                if (axis == null) return;
+
+                var chart = axis.Chart as Chart;
+
+                // Rescale Y to the visible RT window; clear on Unzoom/Show All for auto scale.
+                if (e.ShowAll)
+                {
+                    if (e.MinValue != null && e.MaxValue != null)
+                    {
+                        double showMin, showMax;
+                        if (AxisRange.TryNormalize(Convert.ToDouble(e.MinValue), Convert.ToDouble(e.MaxValue), out showMin, out showMax) &&
+                            AxisRange.HasWidth(showMin, showMax))
+                            axis.Zoom(showMin, showMax);
+                    }
+
+                    if (chart != null && chart.AxesY != null && chart.AxesY.Count > 0)
+                        chart.AxesY[0].AxisMaximum = null;
+                    return;
+                }
+
+                if (e.MinValue == null || e.MaxValue == null) return;
+
+                double zoomMin, zoomMax;
+                if (!AxisRange.TryNormalize(Convert.ToDouble(e.MinValue), Convert.ToDouble(e.MaxValue), out zoomMin, out zoomMax))
+                    return;
+                if (!AxisRange.HasWidth(zoomMin, zoomMax)) return;
+
+                axis.Zoom(zoomMin, zoomMax);
+
+                if (chart == null || chart.AxesY == null || chart.AxesY.Count == 0) return;
+
+                var data = chart.Series != null && chart.Series.Count > 0
+                    ? chart.Series[0].DataSource as SignalProcessing.PointSet
+                    : null;
+                if (data == null) return;
+
+                var ymax = data.GetMaxYValueForXRange(zoomMin, zoomMax);
+                if (ymax.HasValue && ymax.Value > 0)
+                    chart.AxesY[0].AxisMaximum = ymax.Value;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("ChromAxis_OnZoom failed: " + ex);
+            }
+        }
+
+        private Canvas GetChartPlotAreaCanvas(Chart chart)
+        {
+            if (chart == null || chart.PlotArea == null) return null;
+            try
+            {
+                var prop = chart.PlotArea.GetType().GetProperty("Visual", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                return prop != null ? prop.GetValue(chart.PlotArea, null) as Canvas : null;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("GetChartPlotAreaCanvas failed: " + ex);
+                return null;
+            }
+        }
+
+        private void SetVisifireZoomDragging(Chart chart, bool dragging)
+        {
+            if (chart == null) return;
+            try
+            {
+                var areaProp = typeof(Chart).GetProperty("ChartArea", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var area = areaProp != null ? areaProp.GetValue(chart, null) : null;
+                if (area == null) return;
+                var field = area.GetType().GetField("_zoomStart", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (field != null)
+                    field.SetValue(area, dragging);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SetVisifireZoomDragging failed: " + ex);
+            }
+        }
+
+        private void HideVisifireZoomRectangle(Chart chart)
+        {
+            if (chart == null) return;
+            try
+            {
+                var zoomRect = FindVisualChildByName<Border>(chart, "ZoomRectangle");
+                if (zoomRect != null)
+                    zoomRect.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("HideVisifireZoomRectangle failed: " + ex);
+            }
+        }
+
+        private void EnsureChromCanvasHooks(Chart chart)
+        {
+            var canvas = GetChartPlotAreaCanvas(chart);
+            if (canvas == null) return;
+
+            if (!ReferenceEquals(_chromHookedCanvas, canvas))
+            {
+                if (_chromHookedCanvas != null)
+                {
+                    _chromHookedCanvas.LostMouseCapture -= ChromCanvas_LostMouseCapture;
+                    _chromHookedCanvas.MouseLeftButtonUp -= ChromCanvas_MouseLeftButtonUp_ReleaseCapture;
+                    _chromHookedCanvas.MouseLeave -= ChromCanvas_MouseLeave_KeepZoomDrag;
+                }
+
+                canvas.LostMouseCapture -= ChromCanvas_LostMouseCapture;
+                canvas.LostMouseCapture += ChromCanvas_LostMouseCapture;
+                canvas.MouseLeftButtonUp -= ChromCanvas_MouseLeftButtonUp_ReleaseCapture;
+                canvas.MouseLeftButtonUp += ChromCanvas_MouseLeftButtonUp_ReleaseCapture;
+                canvas.MouseLeave -= ChromCanvas_MouseLeave_KeepZoomDrag;
+                canvas.MouseLeave += ChromCanvas_MouseLeave_KeepZoomDrag;
+                _chromHookedCanvas = canvas;
             }
 
-            var data = chart.Series != null && chart.Series.Count > 0
-                ? chart.Series[0].DataSource as SignalProcessing.PointSet
-                : null;
-            if (data == null) return;
+            _chromDragCanvas = canvas;
+        }
 
-            var ymax = data.GetMaxYValueForXRange(zoomMin, zoomMax);
-            if (ymax.HasValue && ymax.Value > 0)
-                chart.AxesY[0].AxisMaximum = ymax.Value;
+        private void BeginChromLeftDragCapture(Chart chart)
+        {
+            _chromDragChart = chart;
+            _chromLeftDragActive = true;
+            EnsureChromCanvasHooks(chart);
+
+            try
+            {
+                if (_chromDragCanvas != null)
+                    _chromDragCanvas.CaptureMouse();
+                else if (chart != null)
+                    Mouse.Capture(chart, CaptureMode.SubTree);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("BeginChromLeftDragCapture failed: " + ex);
+            }
+        }
+
+        private void ReleaseChromLeftDragCapture()
+        {
+            try
+            {
+                if (_chromDragCanvas != null && _chromDragCanvas.IsMouseCaptured)
+                    _chromDragCanvas.ReleaseMouseCapture();
+                else if (_chromDragChart != null && _chromDragChart.IsMouseCaptured)
+                    _chromDragChart.ReleaseMouseCapture();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("ReleaseChromLeftDragCapture failed: " + ex);
+            }
+        }
+
+        private void FinishChromLeftDrag(bool hideZoomRectangle)
+        {
+            var chart = _chromDragChart;
+            SelectingRange = false;
+
+            // Always collapse Visifire's zoom box after button-up. Mouse-up outside
+            // the plot can complete the zoom while leaving ZoomRectangle on screen.
+            SetVisifireZoomDragging(chart, false);
+            HideVisifireZoomRectangle(chart);
+
+            if (hideZoomRectangle)
+            {
+                if (chart != null && chart.TrendLines != null && chart.TrendLines.Count > 2)
+                    chart.TrendLines[2].Opacity = 0;
+            }
+
+            _chromLeftDragActive = false;
+            ReleaseChromLeftDragCapture();
+            _chromDragChart = null;
+            _chromDragCanvas = null;
+        }
+
+        private void ChromCanvas_MouseLeftButtonUp_ReleaseCapture(object sender, MouseButtonEventArgs e)
+        {
+            // Runs after Visifire PlotAreaCanvas_MouseLeftButtonUp because this hook is
+            // attached on first drag, after the chart visual exists.
+            if (!_chromLeftDragActive) return;
+            FinishChromLeftDrag(false);
+        }
+
+        private void ChromCanvas_MouseLeave_KeepZoomDrag(object sender, MouseEventArgs e)
+        {
+            // Visifire clears _zoomStart on MouseLeave and leaves the rectangle on screen.
+            // While we still own capture and the button is down, keep the zoom drag alive
+            // so the later button-up (possibly outside the plot) can finish the zoom.
+            if (!_chromLeftDragActive || Mouse.LeftButton != MouseButtonState.Pressed)
+                return;
+            if (_chromDragChart != null && _chromDragChart.ZoomingEnabled && !ChromDragSelectsMs1Range(_chromDragChart))
+                SetVisifireZoomDragging(_chromDragChart, true);
+        }
+
+        private void ChromCanvas_LostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (!_chromLeftDragActive) return;
+
+            // Capture was released after a completed button-up, or stolen mid-drag.
+            var hideLeftover = Mouse.LeftButton != MouseButtonState.Pressed;
+            FinishChromLeftDrag(hideLeftover);
+        }
+
+        private void MainWindow_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_chromLeftDragActive) return;
+
+            // Fallback when button-up never reaches the plot canvas: finish after the
+            // current input cycle so an in-plot Visifire zoom can still run first.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_chromLeftDragActive) return;
+                if (Mouse.LeftButton == MouseButtonState.Pressed) return;
+                FinishChromLeftDrag(true);
+            }), System.Windows.Threading.DispatcherPriority.Input);
         }
 
         private void zoomthespectrum(object sender, double axismaximum, double axisminimum)
@@ -5228,6 +5486,12 @@ namespace MSViewer
                 {
                     this.busySpectrum.IsBusy = false;
                     fromvalidateautoscan = false;
+                }
+
+                if (autoScanValidateLoadPending)
+                {
+                    autoScanValidateLoadPending = false;
+                    Dispatcher.Invoke(new Action(() => CompleteAutoScanValidateLoad(validatingAutoScanResult)));
                 }
 
                 //if (fromautoscan)
@@ -6114,6 +6378,12 @@ namespace MSViewer
                     fromvalidateautoscan = false;
                 }
 
+                if (autoScanValidateLoadPending)
+                {
+                    autoScanValidateLoadPending = false;
+                    Dispatcher.Invoke(new Action(() => CompleteAutoScanValidateLoad(validatingAutoScanResult)));
+                }
+
                 //Work around for bug in chart control where peaks don't show up.
                 this.ForceSpectrumRedraw();
             }
@@ -6191,6 +6461,10 @@ namespace MSViewer
 
         private void ChromPlotArea_MouseLeave(object sender, MouseEventArgs e)
         {
+            // Keep range-select live while the plot canvas still owns capture.
+            if (_chromLeftDragActive && Mouse.LeftButton == MouseButtonState.Pressed)
+                return;
+
             // turn off the selection box when leaving the plot area
             //ShiftIsDown = false;
             //((sender as PlotArea).Tag as Chart).TrendLines[2].Opacity = 0;
@@ -6333,6 +6607,9 @@ namespace MSViewer
 
         private void btnBrowse_Click(object sender, RoutedEventArgs e)
         {
+            if (autoScanRunning)
+                return;
+
             string contents = string.Empty;
 
             OpenFileDialog odlg = new OpenFileDialog();
@@ -6924,9 +7201,10 @@ namespace MSViewer
                         }
                     }
 
-                    var allbandyions = CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text, CurrentMonos.Select(a => a.XValue).ToList(), ParentMass, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids, false, crntmnmonomasses);
+                    var allbandyions = CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text, CurrentMonos.Select(a => a.XValue).ToList(), ParentMass, ValidateActivation(CurrentSpectrum.Activation), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids, false, crntmnmonomasses);
 
                     dtgridBandYIons.ItemsSource = allbandyions;
+                    ApplyIonSeriesLabels(allbandyions);
 
                     //dtgridBandYIons.ItemsSource = CalculateBandYIons.CalculateBandYIon(txtValidateSequenceWithSpectrum.Text, CurrentMonos.Select(a => a.XValue).ToList(), ParentMass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3, false, crntmnmonomasses);
 
@@ -6937,7 +7215,9 @@ namespace MSViewer
                     double bions_percent = Math.Round(((double)allbandyions.Where(a => a.bioncolor).Count() / allbandyions.Count) * 100, 2);
                     double yions_percent = Math.Round(((double)allbandyions.Where(a => a.yioncolor).Count() / allbandyions.Count) * 100, 2);
 
-                    lblbandyionspercent.Content = "Coverage = " + bandyions_percent + "%    B Ions = " + bions_percent + "%    Y Ions = " + yions_percent + "%";
+                    lblbandyionspercent.Content = IsCzSeries(allbandyions)
+                        ? "Coverage = " + bandyions_percent + "%    C Ions = " + bions_percent + "%    Z\u2022 Ions = " + yions_percent + "%"
+                        : "Coverage = " + bandyions_percent + "%    B Ions = " + bions_percent + "%    Y Ions = " + yions_percent + "%";
                     lblbandyionpercentagehidden.Content = bandyions_percent;
                 }
 
@@ -8772,130 +9052,22 @@ namespace MSViewer
 
         private List<FindSequenceTags.SequenceTag> FindAllSequenceTags(IEnumerable<Cluster> ions, double parentMass = double.NaN) //, bool allsequencetags
         {
-            var seq = new List<FindSequenceTags.SequenceTag>();
-
-            //currentTags.Clear();
-            List<InitialAA> values = new List<InitialAA>();
-            int index = 1;
-            seq.Clear();
-            //revseq.Clear();
-            //Dictionary<double, string> massLookup = null;
-
+            Dictionary<double, string> lookup = null;
             Dispatcher.Invoke(new Action(() =>
             {
                 MassLookupToUse = chkDipeptides.IsChecked.Value ? ComboMassLookup : MassLookup;
+                lookup = MassLookupToUse;
             }));
 
-            try
+            double matchtolerance = DechargerVM.SpectralDataFilename != null ? Properties.Settings.Default.MatchTolerancePPM : App.SSRXMLMatchTolerancePPM;
+            var detailed = SequenceTagger.FindDetailed(ions, new TagOptions
             {
-                //var monos = ions.Where(a => a.MonoMass <= sequencetagmass);
-                var monos = double.IsNaN(parentMass) ? ions : ions.Where(a => a.MonoMass <= parentMass);
-                monos = monos.OrderBy(a => a.MonoMass);
-                double matchtolerance = DechargerVM.SpectralDataFilename != null ? Properties.Settings.Default.MatchTolerancePPM : App.SSRXMLMatchTolerancePPM;
-
-                // Find nearest/intense point?
-                if (ions != null && ions.Any())
-                {
-                    foreach (var startMono in monos)
-                    {
-                        foreach (var endMono in monos)
-                        {
-                            if ((endMono.MonoMass) <= (startMono.MonoMass)) continue;
-
-                            var offset = (startMono.MonoMass) - endMono.MonoMass;
-
-                            var SnappedXPosition = endMono.MonoMass;
-
-                            var tolerance = PPMCalc.CurrentPPM(SnappedXPosition, matchtolerance);// Properties.Settings.Default.MatchTolerancePPM);  //float.Parse(txtMonoMatchTolerance.Text);
-
-                            var start = (endMono.MonoMass) - tolerance;
-                            var end = (endMono.MonoMass) + tolerance;
-
-                            //var candidate = ions.Where(p => p.MonoMass > start && p.MonoMass < end).FirstOrDefault();
-
-                            var candidate = ions.Where(p => p.MonoMass > start && p.MonoMass < end).FirstOrDefault();
-
-                            if (candidate != null)
-                            {
-                                // Update the offset to use a value snapped to the nearest MonoMZ
-
-                                offset = startMono.MonoMass - candidate.MonoMass;
-                                SnappedXPosition = candidate.MonoMass;
-                            }
-
-                            double dif = PPMCalc.MaxPPM(Math.Min(SnappedXPosition, startMono.MonoMass), Math.Max(SnappedXPosition, startMono.MonoMass), matchtolerance); ///Properties.Settings.Default.MatchTolerancePPM); //, startMono.ZValue, endMono.ZValue);
-
-                            //double dif = (((Properties.Settings.Default.MassTolerancePPM / 1e6d) * (Math.Min(SnappedXPosition, ((double)startMono.XValue)) * startMono.ZValue)) + ((Properties.Settings.Default.MassTolerancePPM / 1e6d) * (Math.Max(SnappedXPosition, ((double)startMono.XValue)) * endMono.ZValue))) / 2;
-
-                            // TODO: Secondarily, snap to nearest peak!
-
-                            // Search for Masses that match within our tolerance
-                            var matches = (from m in MassLookupToUse
-                                           let difference = Math.Abs(m.Key - Math.Abs(offset))
-                                           where difference <= dif
-                                           orderby difference
-                                           select new
-                                           {
-                                               Name = m.Value,
-                                               Delta = difference,
-                                               Start = Math.Min(SnappedXPosition, startMono.MonoMass),
-                                               End = Math.Max(SnappedXPosition, startMono.MonoMass),
-                                               StartScore = startMono.Score,
-                                               EndScore = endMono.Score,
-                                               AverageMonoMassIntensity = ((endMono.Intensity + startMono.Intensity) / (2)),
-                                               SumofMonoMassIntensities = endMono.Intensity + startMono.Intensity
-                                           }).FirstOrDefault();
-
-                            //                                           select new { Name = m.Value, Delta = difference, Start = Math.Round(Math.Min(SnappedXPosition, (startMono.MonoMass)), 1), End = Math.Round(Math.Max(SnappedXPosition, (startMono.MonoMass)), 1), StartScore = startMono.Score, EndScore = endMono.Score }).FirstOrDefault();
-
-                            SequenceDirectionRightToLeft = SnappedXPosition < startMono.MonoMass;
-
-                            if (matches != null)
-                            {
-                                values.Add(new InitialAA
-                                {
-                                    EndDelta = (float)matches.EndScore,
-                                    Delta = (float)matches.Delta,
-                                    End = matches.End,
-                                    Name = matches.Name,
-                                    Start = matches.Start,
-                                    StartDelta = (float)matches.StartScore,
-                                    SumofMonoMassIntensities = matches.SumofMonoMassIntensities,
-                                    AverageMonoMassIntensity = matches.AverageMonoMassIntensity
-                                });
-                            }
-                        }
-                    }
-
-                    values = values.OrderBy(a => a.Start).ToList();
-
-                    foreach (InitialAA val in values)
-                    {
-                        val.Index = Convert.ToString(index);
-                        index++;
-                    }
-                    ///After finding all the Amino Acids available we need to look up for the possible sequences.
-                    ///One of the parameters for finding the sequences is all the amino acids,
-                    ///the other one is the Max length possible for an Amino Acid.
-
-                    //if (!allsequencetags)
-                    //{
-                    seq = publicseq = FindSequenceTags.FindAllSequenceTags(values);
-
-                    ///FindSequenceTags.FindAllSequenceTags(values);
-
-                    //}
-                    //else
-                    //{
-                    //    seq = publicseq = FindSequenceTags.FindAllSequenceTags(values);
-                    //}
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine(ex.Message);
-            }
-            return seq;
+                MatchTolerancePpm = matchtolerance,
+                ParentMass = parentMass,
+                MassLookup = lookup
+            });
+            SequenceDirectionRightToLeft = detailed.SequenceDirectionRightToLeft;
+            return publicseq = detailed.Tags;
         }
 
         public class ModificationsList
@@ -8915,327 +9087,26 @@ namespace MSViewer
         {
             //TODO: Use activation do calculate abc xyz of ions to use for fragmentation.
 
-            var seq = new List<FindSequenceTags.SequenceTag>();
-            int numberofmodifications = 0;
-            double matchtolerance = DechargerVM.SpectralDataFilename != null ? Properties.Settings.Default.MatchTolerancePPM : App.SSRXMLMatchTolerancePPM;
-            var ion = ions.OrderBy(a => a.MonoMass).ToList();
-            modifications.Add(15.9949);
-            int i = 0;
-            int j = 0;
-            while (i < ion.Count)
-            {
-                if (cToken != default(CancellationToken) && cToken.IsCancellationRequested) return seq;
-
-                while (j < ion.Count)
-                {
-                    var offset = ion[i].MonoMass - ion[j].MonoMass;
-                    double dif = PPMCalc.MaxPPM(ion[i].MonoMass, ion[j].MonoMass, matchtolerance);
-                    if (modifications.Where(a => Math.Abs(a - Math.Abs(offset)) <= dif).Any())
-                    {
-                        if (direction)
-                        {
-                            ion.Remove(ion[j]);
-                            numberofmodifications++;
-                        }
-                        else
-                        {
-                            ion.Remove(ion[i]);
-                            numberofmodifications++;
-                        }
-                    }
-                    j++;
-                }
-                j = i;
-                i++;
-            }
-
-            ions = ion;
-
-            List<double> removedvalues = new List<double>();
-
-            List<InitialAA> values = new List<InitialAA>();
-            int index = 1;
-            seq.Clear();
+            Dictionary<double, string> lookup = null;
             Dispatcher.Invoke(new Action(() =>
             {
                 MassLookupToUse = chkDipeptides.IsChecked.Value ? ComboMassLookup : MassLookup;
+                lookup = MassLookupToUse;
             }));
 
-            try
+            double matchtolerance = DechargerVM.SpectralDataFilename != null ? Properties.Settings.Default.MatchTolerancePPM : App.SSRXMLMatchTolerancePPM;
+            var detailed = SequenceTagger.FindDetailed(ions, new TagOptions
             {
-                //var monos = ions.Where(a => a.MonoMass <= sequencetagmass);
-                var monos = double.IsNaN(parentMass) ? ions.ToList() : ions.Where(a => a.MonoMass <= parentMass).ToList();
-                monos = monos.OrderBy(a => a.MonoMass).ToList();
-
-                var newmonos = monos.ToList();
-                int numberofmonos = monos.Count;
-                // Find nearest/intense point?
-                if (ions != null && ions.Any())
-                {
-                    i = 0;
-                    j = 0;
-                    while (i < monos.Count)
-                    {
-                        if (cToken != default(CancellationToken) && cToken.IsCancellationRequested) return seq;
-
-                        var startMono = monos[i];
-                        while (j < monos.Count)
-                        {
-                            var endMono = monos[j];
-
-                            if ((endMono.MonoMass) <= (startMono.MonoMass))
-                            {
-                                j++;
-                                continue;
-                            }
-
-                            var offset = (startMono.MonoMass) - endMono.MonoMass;
-
-                            var SnappedXPosition = endMono.MonoMass;
-
-                            var tolerance = PPMCalc.CurrentPPM(SnappedXPosition, matchtolerance);
-
-                            var start = (endMono.MonoMass) - tolerance;
-                            var end = (endMono.MonoMass) + tolerance;
-
-                            var candidate = ions.Where(p => p.MonoMass > start && p.MonoMass < end).FirstOrDefault();
-
-                            if (candidate != null)
-                            {
-                                // Update the offset to use a value snapped to the nearest MonoMZ
-
-                                offset = startMono.MonoMass - candidate.MonoMass;
-                                SnappedXPosition = candidate.MonoMass;
-                            }
-
-                            double dif = PPMCalc.MaxPPM(Math.Min(SnappedXPosition, startMono.MonoMass), Math.Max(SnappedXPosition, startMono.MonoMass), matchtolerance); ///Properties.Settings.Default.MatchTolerancePPM); //, startMono.ZValue, endMono.ZValue);
-
-                            // TODO: Secondarily, snap to nearest peak!
-
-                            //if (modifications.Where(a => Math.Abs(a - Math.Abs(offset)) <= dif).Any())
-                            //{
-                            //    if (direction)
-                            //    {
-                            //        monos.Remove(endMono);
-                            //        removedvalues.Add(endMono.MonoMass);
-                            //        numberofmodifications++;
-                            //    }
-                            //    else
-                            //    {
-                            //        monos.Remove(startMono);
-                            //        removedvalues.Add(startMono.MonoMass);
-                            //        numberofmodifications++;
-                            //    }
-                            //    j++;
-                            //    continue;
-                            //}
-
-                            // Search for Masses that match within our tolerance
-                            var matches = (from m in MassLookupToUse
-                                           let difference = Math.Abs(m.Key - Math.Abs(offset))
-                                           where difference <= dif
-                                           orderby difference
-                                           select new
-                                           {
-                                               Name = m.Value,
-                                               Delta = difference,
-                                               Start = Math.Min(SnappedXPosition, startMono.MonoMass),
-                                               End = Math.Max(SnappedXPosition, startMono.MonoMass),
-                                               StartScore = startMono.Score,
-                                               EndScore = endMono.Score,
-                                               AverageMonoMassIntensity = ((startMono.Intensity + endMono.Intensity) / 2),
-                                               SumofMonoMassIntensity = (startMono.Intensity + endMono.Intensity)
-                                           }).FirstOrDefault();
-
-                            SequenceDirectionRightToLeft = SnappedXPosition < startMono.MonoMass;
-
-                            if (matches != null)
-                            {
-                                values.Add(new InitialAA
-                                {
-                                    EndDelta = (float)matches.EndScore,
-                                    Delta = (float)matches.Delta,
-                                    End = matches.End,
-                                    Name = matches.Name,
-                                    Start = matches.Start,
-                                    StartDelta = (float)matches.StartScore,
-                                    AverageMonoMassIntensity = matches.AverageMonoMassIntensity,
-                                    SumofMonoMassIntensities = matches.SumofMonoMassIntensity
-                                });
-                            }
-
-                            j++;
-                        }
-                        i++;
-                        j = 0;
-                    }
-                    //i = 0;
-                    //j = 0;
-                    //while (i < monos.Count)
-                    //{
-                    //    var startMono = monos[i];
-                    //    while (j < monos.Count)
-                    //    {
-                    //        var endMono = monos[j];
-
-                    //        if ((endMono.MonoMass) <= (startMono.MonoMass))
-                    //        {
-                    //            j++;
-                    //            continue;
-                    //        }
-
-                    //        var offset = (startMono.MonoMass) - endMono.MonoMass;
-
-                    //        var SnappedXPosition = endMono.MonoMass;
-
-                    //        var tolerance = PPMCalc.CurrentPPM(SnappedXPosition, matchtolerance);
-
-                    //        var start = (endMono.MonoMass) - tolerance;
-                    //        var end = (endMono.MonoMass) + tolerance;
-
-                    //        var candidate = ions.Where(p => p.MonoMass > start && p.MonoMass < end).FirstOrDefault();
-
-                    //        if (candidate != null)
-                    //        {
-                    //            // Update the offset to use a value snapped to the nearest MonoMZ
-
-                    //            offset = startMono.MonoMass - candidate.MonoMass;
-                    //            SnappedXPosition = candidate.MonoMass;
-                    //        }
-
-                    //        double dif = PPMCalc.MaxPPM(Math.Min(SnappedXPosition, startMono.MonoMass), Math.Max(SnappedXPosition, startMono.MonoMass), matchtolerance); ///Properties.Settings.Default.MatchTolerancePPM); //, startMono.ZValue, endMono.ZValue);
-
-                    //        // TODO: Secondarily, snap to nearest peak!
-
-                    //        if (modifications.Where(a => Math.Abs(a - Math.Abs(offset)) <= dif).Any())
-                    //        {
-                    //            monos.Remove(startMono);
-                    //            continue;
-                    //        }
-
-                    //        // Search for Masses that match within our tolerance
-                    //        var matches = (from m in MassLookupToUse
-                    //                       let difference = Math.Abs(m.Key - Math.Abs(offset))
-                    //                       where difference <= dif
-                    //                       orderby difference
-                    //                       select new { Name = m.Value, Delta = difference, Start = Math.Min(SnappedXPosition, startMono.MonoMass), End = Math.Max(SnappedXPosition, startMono.MonoMass), StartScore = startMono.Score, EndScore = endMono.Score }).FirstOrDefault();
-
-                    //        SequenceDirectionRightToLeft = SnappedXPosition < startMono.MonoMass;
-
-                    //        if (matches != null)
-                    //        {
-                    //            values.Add(new InitialAA
-                    //            {
-                    //                EndDelta = (float)matches.EndScore,
-                    //                Delta = (float)matches.Delta,
-                    //                End = matches.End,
-                    //                Name = matches.Name,
-                    //                Start = matches.Start,
-                    //                StartDelta = (float)matches.StartScore,
-                    //            });
-                    //        }
-
-                    //        j++;
-                    //    }
-                    //    i++;
-                    //    j = 0;
-                    //}
-                    //foreach (var startMono in monos)
-                    //{
-                    //    foreach (var endMono in monos)
-                    //    {
-                    //        if ((endMono.MonoMass) <= (startMono.MonoMass)) continue;
-
-                    //        //if (!newmonos.Where(a => a.MonoMass == endMono.MonoMass).Any()) continue;
-
-                    //        var offset = (startMono.MonoMass) - endMono.MonoMass;
-
-                    //        var SnappedXPosition = endMono.MonoMass;
-
-                    //        var tolerance = PPMCalc.CurrentPPM(SnappedXPosition, matchtolerance);
-
-                    //        var start = (endMono.MonoMass) - tolerance;
-                    //        var end = (endMono.MonoMass) + tolerance;
-
-                    //        var candidate = ions.Where(p => p.MonoMass > start && p.MonoMass < end).FirstOrDefault();
-
-                    //        if (candidate != null)
-                    //        {
-                    //            // Update the offset to use a value snapped to the nearest MonoMZ
-
-                    //            offset = startMono.MonoMass - candidate.MonoMass;
-                    //            SnappedXPosition = candidate.MonoMass;
-                    //        }
-
-                    //        double dif = PPMCalc.MaxPPM(Math.Min(SnappedXPosition, startMono.MonoMass), Math.Max(SnappedXPosition, startMono.MonoMass), matchtolerance); ///Properties.Settings.Default.MatchTolerancePPM); //, startMono.ZValue, endMono.ZValue);
-
-                    //        // TODO: Secondarily, snap to nearest peak!
-
-                    //        if (modifications.Where(a => Math.Abs(a - Math.Abs(offset)) <= dif).Any())
-                    //        {
-                    //            monos.Remove(endMono);
-                    //        }
-
-                    //        // Search for Masses that match within our tolerance
-                    //        var matches = (from m in MassLookupToUse
-                    //                       let difference = Math.Abs(m.Key - Math.Abs(offset))
-                    //                       where difference <= dif
-                    //                       orderby difference
-                    //                       select new { Name = m.Value, Delta = difference, Start = Math.Min(SnappedXPosition, startMono.MonoMass), End = Math.Max(SnappedXPosition, startMono.MonoMass), StartScore = startMono.Score, EndScore = endMono.Score }).FirstOrDefault();
-
-                    //        SequenceDirectionRightToLeft = SnappedXPosition < startMono.MonoMass;
-
-                    //        if (matches != null)
-                    //        {
-                    //            values.Add(new InitialAA
-                    //            {
-                    //                EndDelta = (float)matches.EndScore,
-                    //                Delta = (float)matches.Delta,
-                    //                End = matches.End,
-                    //                Name = matches.Name,
-                    //                Start = matches.Start,
-                    //                StartDelta = (float)matches.StartScore,
-                    //            });
-                    //        }
-                    //    }
-                    //}
-
-                    //values = values.GroupBy(a => (a.Start + a.End + a.Name)).Select(a => a.First()).ToList();
-
-                    //foreach (var va in removedvalues)
-                    //{
-                    //    values.Remove(values.Where(a => a.Start == va || a.End == va).Any() ? values.Where(a => a.Start == va || a.End == va).First() : new InitialAA());
-                    //}
-
-                    values = values.OrderBy(a => a.Start).ToList();
-                    modificationslist.Numberofmodifications = numberofmodifications;
-                    foreach (InitialAA val in values)
-                    {
-                        val.Index = Convert.ToString(index);
-                        index++;
-                    }
-                    ///After finding all the Amino Acids available we need to look up for the possible sequences.
-                    ///One of the parameters for finding the sequences is all the amino acids,
-                    ///the other one is the Max length possible for an Amino Acid.
-
-                    //if (!allsequencetags)
-                    //{
-                    seq = publicseq = FindSequenceTags.FindAllSequenceTags(values);
-
-                    ///FindSequenceTags.FindAllSequenceTags(values);
-
-                    //}
-                    //else
-                    //{
-                    //    seq = publicseq = FindSequenceTags.FindAllSequenceTags(values);
-                    //}
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine(ex.Message);
-            }
-            return seq;
+                MatchTolerancePpm = matchtolerance,
+                ParentMass = parentMass,
+                MassLookup = lookup,
+                ModificationMasses = modifications,
+                Direction = direction,
+                CancellationToken = cToken
+            });
+            SequenceDirectionRightToLeft = detailed.SequenceDirectionRightToLeft;
+            modificationslist.Numberofmodifications = detailed.ModificationCount;
+            return publicseq = detailed.Tags;
         }
 
         //void GenerateTestFileforApplyHighlight(List<FindSequenceTags.SequenceTag> AllSqsTags, List<string> PairMatch, string BoundText, List<string> Allthesequencetags, List<MainSequenceTagmatches> Mainsequencematch, List<Cluster> CrntIons, double ParentMass)
@@ -10434,8 +10305,8 @@ namespace MSViewer
             //int i = 0;
             //foreach (var item in e.AddedItems)
             //{
-            //    double end = ((MSViewer.FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).End;
-            //    double start = ((MSViewer.FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).IndividualAAs[0].Start;
+            //    double end = ((FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).End;
+            //    double start = ((FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).IndividualAAs[0].Start;
             //    //selectionzoom = true;
             //    //zoom(theAxis, start - ((end - start) * 0.2), ((end - start) * 0.2) + end);
             //    i++;
@@ -10489,8 +10360,8 @@ namespace MSViewer
             //int i = 0;
             //foreach (var item in e.AddedItems)
             //{
-            //    double end = ((MSViewer.FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).End;
-            //    double start = ((MSViewer.FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).IndividualAAs[0].Start;
+            //    double end = ((FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).End;
+            //    double start = ((FindSequenceTags.SequenceTag)(((object[])(e.AddedItems))[i])).IndividualAAs[0].Start;
             //    //selectionzoom = true;
             //    //zoom(theAxis, start - ((end - start) * 0.2), ((end - start) * 0.2) + end);
             //    i++;
@@ -13999,12 +13870,34 @@ namespace MSViewer
 
         private ObservableCollection<SearchResult> publicresults = new ObservableCollection<SearchResult>();
 
+        int ResolveAutoScanMaxThreads()
+        {
+            return AutoScanConcurrency.ClampMaxThreads(Properties.Settings.Default.AutoScanMaxThreads);
+        }
+
+        void SetAutoScanSharedStateLocked(bool locked)
+        {
+            autoScanRunning = locked;
+            var browseButton = FindName("btnBrowse") as System.Windows.Controls.Button;
+            if (browseButton != null)
+                browseButton.IsEnabled = !locked;
+            if (btnSequenceSearchSource != null)
+                btnSequenceSearchSource.IsEnabled = !locked;
+            if (chkDipeptides != null)
+                chkDipeptides.IsEnabled = !locked;
+            if (txtStart != null)
+                txtStart.IsEnabled = !locked;
+            if (txtEnd != null)
+                txtEnd.IsEnabled = !locked;
+            DechargerVM.ConfigCommand.CanExecuteAction = locked ? new Predicate<object>(_ => false) : new Predicate<object>(_ => true);
+            CommandManager.InvalidateRequerySuggested();
+        }
+
         private void btnGenerateSearchSummary_Click(object sender, RoutedEventArgs e)
         {
             if (cTokenSource != null)
             {
                 cTokenSource.Cancel();
-                btnGenerateSearchSummary.IsEnabled = false;
                 return;
             }
 
@@ -14014,30 +13907,17 @@ namespace MSViewer
                 return;
             }
 
+            if (!DechargerVM.UseFasta || App.lstFasta == null || App.lstFasta.Count == 0)
+            {
+                lblDataSource.Text = "Load FASTA for search.";
+                btnSequenceSearchSource.ToolTip = "Load FASTA for search.";
+                System.Windows.MessageBox.Show("Load a FASTA file before Generate.", "No FASTA loaded", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+                return;
+            }
+
             Dictionary<Guid, List<string>> alltheblastptagsforsequences = new Dictionary<Guid, List<string>>();
             NetworkIssues = false;
             var allthevalues = new Dictionary<Guid, BlastpTags>();
-            //txtblkSequenceSearchResult.Visibility = System.Windows.Visibility.Hidden;
-
-            //string path = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-
-            //string currentfilefolderpath = path + "\\AutoScanResults";
-
-            //if (!System.IO.Directory.Exists(currentfilefolderpath))
-            //{
-            //    System.IO.Directory.CreateDirectory(currentfilefolderpath);
-            //}
-
-            if (!NetworkInterface.GetIsNetworkAvailable())
-            {
-                if (!DechargerVM.UseFasta)
-                {
-                    lblDataSource.Text = "Load FASTA for search.";
-                    btnSequenceSearchSource.ToolTip = "Load FASTA for search.";
-                    System.Windows.MessageBox.Show("No network connectivity. Use a FASTA file for search.");
-                    return;
-                }
-            }
 
             //int numberofautoscans = 0;
             //int numberofmergedautoscans = 0;
@@ -14049,6 +13929,7 @@ namespace MSViewer
             btnGenerateSearchSummary.Content = "Cancel";
             genTime = DateTime.Now;
             genTimer.Start();
+            SetAutoScanSharedStateLocked(true);
 
             //string currentfilename = path + "\\AutoScanResults" + "\\" + DechargerVM.SpectralDataFilename + "_AutoScanResults" + ".csv";
             //currentfilename = filenamegenerator(currentfilename);
@@ -14092,218 +13973,83 @@ namespace MSViewer
 
             cTokenSource = new CancellationTokenSource();
             var cToken = cTokenSource.Token;
+            var includeDipeptides = chkDipeptides.IsChecked == true;
+            var massLookup = includeDipeptides ? ComboMassLookup : MassLookup;
+            if (massLookup != null)
+                massLookup = new Dictionary<double, string>(massLookup);
+            var fasta = App.lstFasta.Select(f => new FastaRecord
+            {
+                Accession = f.Accession,
+                Description = f.Description,
+                Sequence = f.Sequence,
+                SequenceId = f.SequenceID,
+                Species = f.Species
+            }).ToList();
+            var useBlast = Properties.Settings.Default.UseBlast;
+            var minTagLength = Properties.Settings.Default.SequenceTagLength;
+            var ppm = MainPointProvider.MassTolerance;
+            var activation = ActivationParser.Parse(Properties.Settings.Default.ActivationOverride);
+            var maxThreads = ResolveAutoScanMaxThreads();
+            var precursorFromProduct = Properties.Settings.Default.PrecursorFromProductEnabled;
+            var autoMergingEnabled = Properties.Settings.Default.AutoMergingEnabled;
+            var mergeMass = Properties.Settings.Default.AutoMergePrecursorToleranceDa;
+            var mergeRt = Properties.Settings.Default.AutoMergeRetentionTimeWindowMin;
+            var minPrecursorMass = Properties.Settings.Default.AutoScanMinPrecursorMass;
+            var skipCharge1 = Properties.Settings.Default.AutoScanSkipCharge1;
 
-            ParallelOptions prlop = new ParallelOptions();
-            prlop.MaxDegreeOfParallelism = usingParallel ? Math.Max(Environment.ProcessorCount - 2, 1) : 1;
-            if (System.Diagnostics.Debugger.IsAttached) prlop.MaxDegreeOfParallelism = 1;
-            prlop.CancellationToken = cToken;
-
-            //StringBuilder AlltheSequencetagsfromallscans = new StringBuilder();
-
-            // DateTime dtbeforetags = DateTime.Now;
-
-            //mergeView = new ListCollectionView(mgrspectra);
-
-            //List<List<SpectrumInfo>> relativespectralinfo = new List<List<SpectrumInfo>>();
-
-            //if (!(Properties.Settings.Default.UseBlast && DechargerVM.UseFasta))
-            //{
-            //    relativespectralinfo.Add(mgrspectra.Where(a => a.RelativeIntensity >= 0.5).ToList());
-            //    relativespectralinfo.Add(mgrspectra.Where(a => a.RelativeIntensity < 0.5 && a.RelativeIntensity >= 0.1).ToList());
-            //    relativespectralinfo.Add(mgrspectra.Where(a => a.RelativeIntensity < 0.1).ToList());
-            //}
-            //else if (Properties.Settings.Default.UseBlast && DechargerVM.UseFasta)
-            //{
-            //    relativespectralinfo = GetindividualSpectrum(mgrspectra);
-            //}
-
-            //Dispatcher.BeginInvoke((Action)(() =>
-            //{
-            //    bsyforAutoScan.Maximum = 0;
-            //    bsyforAutoScan.Minimum = start;
-            //    //bsyforAutoScan.IsIndeterminate = true;
-            //}));
-
-            //execute while loop on a background thread by starting a new Task...:
             System.Threading.Tasks.Task.Factory.StartNew(
             () =>
             {
                 try
                 {
-                    // Populate the Parent Mass of all MS2 scans
-                    var scanInfoList = new List<SpectrumInfo>();
-                    //= MainPointProvider.GetParentInfo(cToken, start, end).Where(a => a.ParentIon != null).OrderByDescending(s=>s.Intensity).ToList(); //.Where(a => a.ParentIon != null && a.Activation != null).GroupBy(a => (int)a.TimeSort).Where(a => a.Count() >= 2).ToList();
-                    double progress = 0;
-                    double newProgress = 0;
+                    using (var run = MsRun.Wrap(MainPointProvider))
+                    {
+                        AutoScanJob.Run(run, fasta, new AutoScanOptions
+                        {
+                            Ppm = ppm,
+                            MinCharge = 1,
+                            MaxCharge = 40,
+                            MinTagLength = minTagLength > 0 ? minTagLength : 4,
+                            IncludeDipeptides = includeDipeptides,
+                            UseBlast = useBlast,
+                            Activation = activation,
+                            MassLookup = massLookup,
+                            StartScan = start,
+                            EndScan = end,
+                            PrecursorFromProduct = precursorFromProduct,
+                            AutoMergingEnabled = autoMergingEnabled,
+                            AutoMergePrecursorToleranceDa = mergeMass,
+                            AutoMergeRetentionTimeWindowMin = mergeRt,
+                            MinPrecursorMass = minPrecursorMass,
+                            SkipCharge1 = skipCharge1,
+                            MaxThreads = maxThreads,
+                            CancellationToken = cToken,
+                            Progress = (current, total, message) =>
+                            {
+                                Dispatcher.BeginInvoke((Action)(() =>
+                                {
+                                    if (total > 0)
+                                        bsyforAutoScan.Value = Math.Min(100, (int)((current * 100.0) / total));
+                                    lblAutoScanNumberofScans.Content = message;
+                                }));
+                            },
+                            OnHit = hit =>
+                            {
+                                var searchHit = SearchResult.FromAutoScanHit(hit);
+                                Dispatcher.BeginInvoke((Action)(() => DechargerVM.SearchResults.Add(searchHit)));
+                            }
+                        });
+                    }
 
-                    for (int aScanNum = start; aScanNum <= end; aScanNum++)
+                    Dispatcher.BeginInvoke((Action)(() =>
                     {
                         if (cToken.IsCancellationRequested)
-                            throw new OperationCanceledException();
-
-                        scanInfoList.AddSkipNull(MainPointProvider.GetParentInfo(aScanNum));
-
-                        newProgress = ((double)aScanNum / ((end + 1) - start)) * 100;
-
-                        if ((int)progress < (int)newProgress)
-                        {
-                            progress = newProgress;
-                            // Updating the UI is expensive, so only do it when the percentage has changed.
-                            Dispatcher.BeginInvoke((Action)(() =>
-                            {
-                                bsyforAutoScan.Value = (int)progress;
-                                lblAutoScanNumberofScans.Content = "Detecting Parent Masses: " + bsyforAutoScan.Value + "%";
-                            }));
-                        }
-                    }
-
-                    Dispatcher.BeginInvoke((Action)(() =>
-                    {
-                        //bsyforAutoScan.Value = (int)(((float)aScanNum / ((end + 1) - start)) * 100);
-                        lblAutoScanNumberofScans.Content = "Looking for spectra to merge";
-                    }));
-
-                    var mergeGroups = new List<List<SpectrumInfo>>();
-
-                    double groupingMassDelta = 0.5;  //amu
-                    float groupingTimeDelta = 5;  //minutes
-
-                    // Go through parent list and identify merge groups
-                    // Mark the group members, so that there are no repeats when parallel execution.
-                    foreach (var sil in scanInfoList.Where(a => a.ParentIon != null))
-                    {
-                        if (sil.IsMergeMember) continue;
-
-                        if (Properties.Settings.Default.AutoMergingEnabled)
-                        {
-                            // find other scans close to si in RT and Parent Mass
-                            var scanGroup = scanInfoList.Where(s => s.ParentIon != null && (s.IsMergeMember == false) && (Math.Abs(s.ParentMass.Value - sil.ParentMass.Value) < groupingMassDelta) && (Math.Abs(s.RetentionTime.Value - sil.RetentionTime.Value) < groupingTimeDelta) && (string.IsNullOrEmpty(Properties.Settings.Default.ActivationOverride) == false ? true : MassSpectrometry.MassSpecExtensions.CanMergeActivations(sil.Activation, s.Activation)));
-                            mergeGroups.Add(scanGroup.ToList());
-
-                            foreach (var aScan in scanGroup) aScan.IsMergeMember = true;
-                        }
+                            lblAutoScanNumberofScans.Content = "Auto Scan was cancelled.";
                         else
                         {
-                            mergeGroups.Add(scanInfoList.Where(s => s.ParentIon != null && s.ScanNumber == sil.ScanNumber).ToList());
+                            lblAutoScanNumberofScans.Content = "Auto Scan Complete";
+                            bsyforAutoScan.Value = 100;
                         }
-                    }
-
-                    Dispatcher.BeginInvoke((Action)(() =>
-                    {
-                        bsyforAutoScan.Value = 0;
-                        lblAutoScanNumberofScans.Content = "Searching for de novo tags and proteins. ";
-                    }));
-
-                    progress = 0;
-                    newProgress = 0;
-
-                    var totalIonCurrent = mergeGroups.Sum(mg => mg.Sum(si => si.Intensity));
-
-                    // iterate through singles and groups in descending intensity order
-                    Parallel.ForEach(mergeGroups.OrderByDescending(s => s.Sum(x => x.Intensity)), prlop, aScanInfoGroup =>
-                    {
-                        // Generate a single spectrum object with merged or single spectrum as needed
-                        var spectrum = new SuperSpectrum(MainPointProvider, aScanInfoGroup.Select(sig => sig.ScanNumber).ToArray());
-
-                        //IEnumerable<SearchResult> tagResults = new List<SearchResult>();
-                        var modifications = new List<double>();
-                        var mdf = new ModificationsList();
-
-                        // Find tags in forward direction
-                        var denovoTags = FindAllSequenceTagsWithoutModifications(spectrum.Ions, modifications, ref mdf, spectrum.ParentIon.MonoMass, true, cToken)
-                                                     .Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength)
-                                                     .OrderByDescending(a => a.Sequence.Length)
-                                                     .ToList();
-
-                        // Find tags in reverse direction -- really needed?
-                        //denovoTags.AddRange(FindAllSequenceTagsWithoutModifications(spectrum.Ions, modifications, ref mdf, spectrum.ParentIon.MonoMass, false)
-                        //                                                            .OrderByDescending(a => a.Sequence.Length)
-                        //                                                            .Where(a => a.Sequence.Length >= Properties.Settings.Default.SequenceTagLength)
-                        //                                                            .ToList());
-
-                        //denovoTags = denovoTags.GroupBy(a => a.RawSequence).Select(a => a.First()).ToList();
-
-                        var results = new List<SearchResult>();
-
-                        var tagsToSearch = denovoTags.Where(t => t.Sequence.Length >= Properties.Settings.Default.SequenceTagLength);
-
-                        if (tagsToSearch.Any())
-                        {
-                            Debug.Print("Tags found for Scan " + string.Join(",", aScanInfoGroup.Select(s => s.ScanNumber)));
-                            Debug.Print(string.Join("\n", tagsToSearch.Select(t => t.Sequence)));
-                        }
-
-                        if (Properties.Settings.Default.UseThoroughSearch == false && tagsToSearch.Count() > 2)
-                        {
-                            var tempTags = new List<FindSequenceTags.SequenceTag>();
-                            tempTags.Add(tagsToSearch.OrderByDescending(t => t.Sequence.Length).MinBy(t => t.Score));  // best score
-                            tempTags.Add(tagsToSearch.Except(tempTags).OrderBy(t => t.Score).MaxBy(t => t.Sequence.Length));  // longest
-                            tagsToSearch = tempTags;
-                        }
-
-                        Debug.Print("Searching " + tagsToSearch.Count() + " tags");
-
-                        results.AddRange(SearchForProteins(tagsToSearch.Select(t => t.Sequence), denovoTags.Where(tag => tag.Sequence.Length >= Properties.Settings.Default.SequenceTagLength), spectrum, Properties.Settings.Default.UseBlast, cToken, false));
-
-                        //foreach (var aTag in tagsToSearch) /// Properties.Settings.Default.SequenceTagLength)
-                        //{
-                        //    try
-                        //    {
-                        //        results.AddRange(SearchforSequence(aTag.Sequence, denovoTags.Where(tag => tag.Sequence.Length >= Properties.Settings.Default.SequenceTagLength), spectrum));
-
-                        //        if (cToken.IsCancellationRequested)
-                        //            return;  // this should never happen
-
-                        //        //TODO: get rid of this warningException.  Pass in a UI argument that tells the function to abort without exception when count is maxxed out.
-                        //    }
-                        //    catch (WarningException)
-                        //    {
-                        //        Debug.Print("warningException caught");
-                        //        continue;
-                        //    }
-                        //}
-
-                        newProgress += aScanInfoGroup.Sum(sig => sig.Intensity);
-
-                        if ((int)((newProgress / totalIonCurrent) * 100) > (int)((progress / totalIonCurrent) * 100))
-                        {
-                            progress = newProgress;
-
-                            Dispatcher.BeginInvoke((Action)(() =>
-                            {
-                                bsyforAutoScan.Value = (int)((progress / totalIonCurrent) * 100);
-                                lblAutoScanNumberofScans.Content = "Searching for de novo tags and proteins: " + bsyforAutoScan.Value + "%";
-                            }));
-                        }
-
-                        //TODO: Add result anyway for de novo tab!
-                        if (results.Any() == false) return;  // no matches?  exit here...
-
-                        // Pick the best alignment from the results by which one has the most string matches to tags ??
-                        var topHit = results.MaxBy(x => x.TagHits * (x.IsBlastResult ? x.BlastTag.Length : x.QueryTag.Length));  // use expect score to rank for blast hits?
-
-                        topHit.ApplySpectrumDetails(spectrum);
-                        topHit.DontShowall = true;
-                        topHit.IsAutoScanIdentified = true;
-                        topHit.TagCount = denovoTags.Count();
-                        topHit.allspectrums = aScanInfoGroup;  //specs;
-                        topHit.TagForTopProtein = topHit.BlastedTagForTopProtein;  // denovoTags.MaxBy(t => t.Sequence.Length).Sequence;
-
-                        // Add the search hit to our results collection VM bound to the UI
-                        lock (mainWindow)
-                        {
-                            Dispatcher.BeginInvoke((Action)(() =>
-                            {
-                                //searchHit.IsConfirmed = UpdateCurrentConfirmSequence(searchHit);
-                                DechargerVM.SearchResults.Add(topHit);
-                            }), System.Windows.Threading.DispatcherPriority.Normal, null);
-                        }
-                    });
-
-                    Dispatcher.BeginInvoke((Action)(() =>
-                    {
-                        lblAutoScanNumberofScans.Content = "Auto Scan Complete";
-                        bsyforAutoScan.Value = 100;
                     }));
                 }
                 catch (OperationCanceledException)
@@ -14317,8 +14063,6 @@ namespace MSViewer
                         //bsyforAutoScan.Value = scanInfoList.Count;
                         lblAutoScanNumberofScans.Content = "Auto Scan was cancelled.  ";
                     }), System.Windows.Threading.DispatcherPriority.Normal, null);
-
-                    cTokenSource.Dispose();
                 }
                 catch (Exception ex)
                 {
@@ -14344,6 +14088,7 @@ namespace MSViewer
                         //bsyforAutoScan.IsIndeterminate = false;
                         btnGenerateSearchSummary.IsEnabled = true;
                         btnGenerateSearchSummary.Content = "Generate";
+                        SetAutoScanSharedStateLocked(false);
                         genTimer.Stop();
                         DechargerVM.SearchEndTime = DateTime.Now;
                         //XmlSerializer serializer = new XmlSerializer(typeof(SequenceSearchList));
@@ -15039,22 +14784,7 @@ namespace MSViewer
                     SequenceforAutoScan = ReverseString.Reverse(sr.TagForTopProtein);
                 }
 
-                if (MainPointProvider == null)  //(filename == null)
-                {
-                    SetActivationTypes(sr);
-                    DisplayNewSpectrumNoFile(sr);
-                }
-                else if (sr.ScanNumbers.Contains(","))
-                {
-                    DisplayNewSpectrum(sr.allspectrums); //.Where(s => sr.S s.ScanNumber );
-                    fromautoscan = true;
-                }
-                else
-                {
-                    var rt = MainPointProvider.RetentionTime(Convert.ToInt32(sr.ScanNumbers));
-                    fromautoscan = true;
-                    DisplayNewSpectrum(rt);
-                }
+                LoadAutoScanResultSpectrum(sr, false);
             }
         }
 
@@ -15090,6 +14820,9 @@ namespace MSViewer
 
         private void btnSequenceSearchSource_Click(object sender, RoutedEventArgs e)
         {
+            if (autoScanRunning)
+                return;
+
             string Applicationname = Assembly.GetExecutingAssembly().GetName().Name;
 
             if (App.lstFasta == null || App.lstFasta.Any() == false) return;
@@ -15426,7 +15159,7 @@ namespace MSViewer
             {
                 if (dtgrdSearchSequence.SelectedItem is SearchResult && (SearchResult)dtgrdSearchSequence.SelectedItem != null && ((SearchResult)dtgrdSearchSequence.SelectedItem).CoveredSequence != null && ((SearchResult)dtgrdSearchSequence.SelectedItem).CoveredSequence != "")
                 {
-                    fromautoscantab = false;
+                    fromautoscantab = false; autoScanValidateActivationResult = null;
                     Dictionary<double, double> crntmnmonomasses = new Dictionary<double, double>();
                     for (int i = 0; i < CurrentMonoMasses.Count; i++)
                     {
@@ -15568,7 +15301,7 @@ namespace MSViewer
             monomasses = monomasses.OrderBy(a => a).ToList();
 
             //var allbandyions = CalculateCandZIons.CalculateCandZIon(SequenceText, monomasses, mass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3);
-            var allbandyions = CalculateBYCZIons.CalculateBYCZIon(SequenceText, monomasses, mass, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
+            var allbandyions = CalculateBYCZIons.CalculateBYCZIon(SequenceText, monomasses, mass, ValidateActivation(CurrentSpectrum.Activation), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
 
             double bandhionscount = allbandyions.Where(a => a.yioncolor || a.bioncolor).Count();
             //double bandhionscount = allbandyions.Where(a => a.yioncolor || a.bioncolor).Count();
@@ -15597,7 +15330,8 @@ namespace MSViewer
                 dtgridBandYIons.ItemsSource = allbandyions;
                 CIonsPPM.Visibility = Visibility.Collapsed;
                 CIonsAMU.Visibility = Visibility.Collapsed;
-                DisplayandHideBYCZIonTable(dtgridBandYIons, DechargerVM.ActivationType);  ///Hides the individual Columns based on activation type. Find a better way of doing it using XAML.(Tried but couldn't).
+                DisplayandHideBYCZIonTable(dtgridBandYIons, ValidateActivation(DechargerVM.ActivationType));
+                ApplyIonSeriesLabels(allbandyions);  ///Hides the individual Columns based on activation type. Find a better way of doing it using XAML.(Tried but couldn't).
                 //dtgridBandYIons.Columns.Where(a => a.Header.ToString() == "b-H2O").First().Visibility = Visibility.Collapsed;
 
                 BIonsAMU.DataPoints.Clear();
@@ -15624,7 +15358,9 @@ namespace MSViewer
                 });
                 lblTheoreticalMass.Content = Math.Round(CalculateBYCZIons.sequencelengthwithmodifications(txtValidateSequenceWithSpectrum.Text) + Molecules.Water, 5);
                 CalculateDeltaMass();
-                lblbandyionspercent.Content = "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
+                lblbandyionspercent.Content = IsCzSeries(allbandyions)
+                    ? "Coverage Percent = " + bandyions_percent + "  C ions Percent = " + bions_percent + "   Z\u2022 ions Percent = " + yions_percent
+                    : "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
                 lblbandyionpercentagehidden.Content = bandyions_percent;
             }));
         }
@@ -15632,13 +15368,76 @@ namespace MSViewer
         /// <summary>
         /// Display or hide the columns in the datagrid based
         /// </summary>
+        private bool czSeriesShown;
+        private readonly Dictionary<DataGridColumn, string> ionSeriesHeaders = new Dictionary<DataGridColumn, string>();
+
+        private static bool IsCzSeries(List<CalculateBYCZIons.BYCZIons> ions)
+        {
+            return ions != null && ions.Count > 0 && ions[0].IsCzSeries;
+        }
+
+        private void ApplyIonSeriesLabels(List<CalculateBYCZIons.BYCZIons> ions)
+        {
+            if (ions == null || ions.Count == 0)
+                return;
+            var cz = IsCzSeries(ions);
+            Dispatcher.Invoke((Action)(() =>
+            {
+                if (cz != czSeriesShown)
+                    DisplayandHideBYCZIonTable(dtgridBandYIons, cz ? "ECD" : "CID");
+            }));
+        }
+
+        private void SetIonSeriesHeaders(DataGrid dtgrid, bool cz)
+        {
+            if (cz == czSeriesShown)
+                return;
+            czSeriesShown = cz;
+            foreach (var column in dtgrid.Columns)
+            {
+                string header;
+                if (!ionSeriesHeaders.TryGetValue(column, out header))
+                {
+                    header = Convert.ToString(column.Header);
+                    ionSeriesHeaders[column] = header;
+                }
+                switch (header)
+                {
+                    case "b Ions": column.Header = cz ? "c Ions" : header; break;
+                    case "bIon #": column.Header = cz ? "cIon #" : header; break;
+                    case "yIon #": column.Header = cz ? "zIon #" : header; break;
+                    case "y Ions": column.Header = cz ? "z\u2022 Ions" : header; break;
+                    case "b-H2O":
+                    case "y-H2O":
+                    case "y-NH3":
+                        if (cz) column.Visibility = Visibility.Collapsed;
+                        break;
+                }
+            }
+            btnShowBions.Content = cz ? "Show C ions" : "Show B ions";
+            btnShowYions.Content = cz ? "Show Z\u2022 ions" : "Show Y ions";
+            yaxisErrorPlot.Title = cz ? "C/Z\u2022 Ion position" : "B/YIon position";
+            BIonsPPM.LegendText = cz ? "C ions PPM" : "BIonsPPM";
+            YIonsPPM.LegendText = cz ? "Z\u2022 ions PPM" : "YIonsPPM";
+            BIonsAMU.LegendText = cz ? "C ions AMU" : "BIonsAMU";
+            YIonsAMU.LegendText = cz ? "Z\u2022 ions AMU" : "YIonsAMU";
+        }
+
         private void DisplayandHideBYCZIonTable(DataGrid dtgrid, string activationtype)
         {
             Dispatcher.Invoke((Action)(() =>
             {
+                SetIonSeriesHeaders(dtgrid, false);
                 DisplayAllColumns(dtgrid); ///Initially display and columns, only hide what is not necessary
                 HideBYCZErrors();
-                if (DechargerVM.ActivationType != null)
+                if (CalculateBYCZIons.UsesCzIons(activationtype))
+                {
+                    // c and z radical ions fill the primary series for ECD and ETD.
+                    DisplayBYErrors();
+                    HideCZIonColumns(dtgrid);
+                    SetIonSeriesHeaders(dtgrid, true);
+                }
+                else if (activationtype != null && DechargerVM.ActivationType != null)
                 {
                     if (activationtype.Contains("HCD"))
                     {
@@ -15848,7 +15647,7 @@ namespace MSViewer
                     prntms = ParentMass;
                 }
 
-                var allbandyions = sequence == null ? CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text + "[-" + Molecules.Water + "]", monomasses, prntms, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids) : CalculateBYCZIons.CalculateBYCZIon(sequence, monomasses, prntms, DechargerVM.ActivationType, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);/// CalculateBandYIons.CalculateBandYIon(sequence, monomasses, ParentMass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3);
+                var allbandyions = sequence == null ? CalculateBYCZIons.CalculateBYCZIon(txtValidateSequenceWithSpectrum.Text + "[-" + Molecules.Water + "]", monomasses, prntms, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids) : CalculateBYCZIons.CalculateBYCZIon(sequence, monomasses, prntms, ValidateActivation(DechargerVM.ActivationType), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);/// CalculateBandYIons.CalculateBandYIon(sequence, monomasses, ParentMass, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcidMass3);
 
                 double bandhionscount = allbandyions.Where(a => a.yioncolor || a.bioncolor).Count();
 
@@ -15864,7 +15663,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorbright[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                         });
                     }
 
@@ -15875,7 +15674,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorlite[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                         });
                     }
 
@@ -15894,7 +15693,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorbright[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                         });
                     }
 
@@ -15905,7 +15704,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorlite[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                         });
                     }
                     ShowYIonsFaint(yioncolorslite);
@@ -15932,7 +15731,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorbright[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                         });
                     }
 
@@ -15944,7 +15743,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorbright[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                         });
                     }
 
@@ -15956,7 +15755,7 @@ namespace MSViewer
                         {
                             XValue = bioncolorlite[i].Bion,
                             YValue = 0,
-                            ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                            ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                         });
                     }
 
@@ -15968,7 +15767,7 @@ namespace MSViewer
                         {
                             XValue = yioncolorlite[i].Yion,
                             YValue = 0,
-                            ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                            ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                         });
                     }
 
@@ -15985,6 +15784,7 @@ namespace MSViewer
                 {
                     dtgridBandYIons.ItemsSource = null;
                     dtgridBandYIons.ItemsSource = allbandyions;
+                    ApplyIonSeriesLabels(allbandyions);
                     BIonsAMU.DataPoints.Clear();
                     YIonsAMU.DataPoints.Clear();
                     BIonsPPM.DataPoints.Clear();
@@ -15996,7 +15796,9 @@ namespace MSViewer
                         YValue = allbandyions.Count + 1
                     });
 
-                    lblbandyionspercent.Content = "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
+                    lblbandyionspercent.Content = IsCzSeries(allbandyions)
+                    ? "Coverage Percent = " + bandyions_percent + "  C ions Percent = " + bions_percent + "   Z\u2022 ions Percent = " + yions_percent
+                    : "Coverage Percent = " + bandyions_percent + "  Bions Percent = " + bions_percent + "   Yions Percent = " + yions_percent;
                     lblbandyionpercentagehidden.Content = bandyions_percent;
 
                     YIonsAMU.DataSource = allbandyions;
@@ -16177,7 +15979,7 @@ namespace MSViewer
                                 {
                                     XValue = bioncolorbright[i].Bion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                                    ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                                 });
                             }
 
@@ -16189,7 +15991,7 @@ namespace MSViewer
                                 {
                                     XValue = yioncolorbright[i].Yion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                                    ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                                 });
                             }
 
@@ -16201,7 +16003,7 @@ namespace MSViewer
                                 {
                                     XValue = bioncolorlite[i].Bion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                                    ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                                 });
                             }
 
@@ -16213,7 +16015,7 @@ namespace MSViewer
                                 {
                                     XValue = yioncolorlite[i].Yion,
                                     YValue = 0,
-                                    ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                                    ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                                 });
                             }
 
@@ -16334,7 +16136,7 @@ namespace MSViewer
                     {
                         XValue = bioncolorbright[i].Bion,
                         YValue = 0,
-                        ToolTipText = "Marker = B" + Math.Abs(bioncolorbright[i].BionNumber)
+                        ToolTipText = "Marker = " + bioncolorbright[i].NTermIonLabel + Math.Abs(bioncolorbright[i].BionNumber)
                     });
                 }
 
@@ -16346,7 +16148,7 @@ namespace MSViewer
                     {
                         XValue = bioncolorlite[i].Bion,
                         YValue = 0,
-                        ToolTipText = "Marker = B" + Math.Abs(bioncolorlite[i].BionNumber)
+                        ToolTipText = "Marker = " + bioncolorlite[i].NTermIonLabel + Math.Abs(bioncolorlite[i].BionNumber)
                     });
                 }
 
@@ -16389,7 +16191,7 @@ namespace MSViewer
                     {
                         XValue = yioncolorbright[i].Yion,
                         YValue = 0,
-                        ToolTipText = "Marker = Y" + Math.Abs(yioncolorbright[i].YionNumber)
+                        ToolTipText = "Marker = " + yioncolorbright[i].CTermIonLabel + Math.Abs(yioncolorbright[i].YionNumber)
                     });
                 }
 
@@ -16401,7 +16203,7 @@ namespace MSViewer
                     {
                         XValue = yioncolorlite[i].Yion,
                         YValue = 0,
-                        ToolTipText = "Marker = Y" + Math.Abs(yioncolorlite[i].YionNumber)
+                        ToolTipText = "Marker = " + yioncolorlite[i].CTermIonLabel + Math.Abs(yioncolorlite[i].YionNumber)
                     });
                 }
 
@@ -17541,6 +17343,523 @@ namespace MSViewer
 
         private bool fromautoscanvalidate = false;
         private bool fromautovalidate = false; ///Checks if the Validate button is clicked in the auto scan
+        private SearchResult validatingAutoScanResult;
+        private bool autoScanValidateLoadPending;
+        private bool autoScanValidateTabPending;
+        private SearchResult autoScanValidateActivationResult;
+
+        /// <summary>
+        /// Effective activation Auto Scan used for this hit, or the fallback when it has none.
+        /// </summary>
+        private static string AutoScanActivation(SearchResult sr, string fallback)
+        {
+            if (sr == null)
+                return fallback;
+            var activation = ActivationParser.Parse(sr.ActivationType);
+            return activation != Activation.Unknown ? ActivationParser.ToDisplayName(activation) : fallback;
+        }
+
+        /// <summary>
+        /// Activation for the Validate tab. While the validated Auto Scan hit's scan is shown,
+        /// the activation Auto Scan used wins over the spectrum's.
+        /// </summary>
+        private string ValidateActivation(string fallback)
+        {
+            var sr = autoScanValidateActivationResult;
+            if (sr == null)
+                return fallback;
+            var active = Dispatcher.Invoke(() => ReferenceEquals(sr, CurrentValidatedSequence)
+                && (autoScanValidateLoadPending || autoScanValidateTabPending || SpectrumShowsAutoScanResult(sr)));
+            return active ? AutoScanActivation(sr, fallback) : fallback;
+        }
+
+        private SearchResult GetAutoScanResultFromClick(object sender)
+        {
+            var element = sender as FrameworkElement;
+            if (element != null && element.DataContext is SearchResult)
+                return element.DataContext as SearchResult;
+
+            try
+            {
+                if (element != null && element.BindingGroup != null)
+                {
+                    var owner = element.BindingGroup.Owner as FrameworkElement;
+                    if (owner != null && owner.DataContext is SearchResult)
+                        return owner.DataContext as SearchResult;
+                }
+            }
+            catch
+            {
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// The single scan Validate shows: the representative member of a merge group, else the first.
+        /// </summary>
+        private static int GetAutoScanValidateScan(SearchResult sr)
+        {
+            if (sr == null)
+                return 0;
+
+            var requested = ParseAutoScanScanNumbers(sr.ScanNumbers);
+            if (sr.AutoScanRepresentativeScan > 0 && (requested.Count == 0 || requested.Contains(sr.AutoScanRepresentativeScan)))
+                return sr.AutoScanRepresentativeScan;
+            if (requested.Count > 0)
+                return requested[0];
+
+            var spec = sr.allspectrums != null ? sr.allspectrums.FirstOrDefault(s => s != null && s.ScanNumber > 0) : null;
+            return spec != null ? spec.ScanNumber : 0;
+        }
+
+        /// <summary>
+        /// Navigate to one scan the same way typing it into the scan number box does.
+        /// </summary>
+        private void NavigateToScan(int scan)
+        {
+            CurrentScanNumber = scan;
+            var rt = MainPointProvider.RetentionTime(scan);
+
+            var spectra = GetSpecList(new Range() { Start = rt, End = rt });
+            if (spectra.Count == 1 && spectra[0].ScanNumber == scan)
+            {
+                DisplayNewSpectrum(rt);
+                return;
+            }
+
+            // Another scan shares this retention time, so address the scan directly.
+            DisplayNewSpectrum(new List<SpectrumInfo>
+            {
+                new SpectrumInfo { ScanNumber = scan, Title = MainPointProvider.Title(scan), RetentionTime = rt, MsLevel = MainPointProvider.MsLevel(scan) }
+            });
+        }
+
+        /// <summary>
+        /// Reset the Sequence Tags pane as manual navigation does, then show the tags Auto Scan found for this row.
+        /// </summary>
+        private void ShowAutoScanValidateTags(SearchResult sr)
+        {
+            ClearAminoAcids_Click();
+            ClearRed_Click();
+            AmmoniaLossSeries.DataPoints.Clear();
+            MonoMassesfordbSequence.Visibility = System.Windows.Visibility.Hidden;
+            MonoMassesfordbSequence.DataSource = null;
+            dtgridsequences.DataContext = null;
+            dtgridsequences.ItemsSource = null;
+            dtgridsequences.Visibility = System.Windows.Visibility.Collapsed;
+            ClearSequenceMatch();
+            txtMatchSequence.IsEnabled = false;
+            btnMatch.IsEnabled = false;
+            btnFindAA.Visibility = System.Windows.Visibility.Visible;
+            txtSearchbox.Text = string.Empty;
+            SequenceBusyIndicator.IsBusy = false;
+
+            var tags = (sr.AllsqsTags ?? new List<FindSequenceTags.SequenceTag>())
+                .Where(t => t != null && !string.IsNullOrEmpty(t.RawSequence) && t.IndividualAAs != null && t.IndividualAAs.Count > 0)
+                .Select(t => new FindSequenceTags.SequenceTag
+                {
+                    RawSequence = t.RawSequence,
+                    Start = t.Start,
+                    End = t.End,
+                    Index = t.Index,
+                    Ions = t.Ions,
+                    MaxScore = t.MaxScore,
+                    NumberofAA = t.NumberofAA,
+                    totalScore = t.totalScore,
+                    IndividualAAs = t.IndividualAAs,
+                    Score = t.Score,
+                    Visibility = "No",
+                    BlastHits = t.BlastHits,
+                    DatabaseHitsValue = t.DatabaseHitsValue
+                })
+                .OrderByDescending(t => t.Sequence.Length)
+                .ToList();
+
+            if (tags.Count == 0)
+                return;
+
+            sqsalldenovotgs = tags;
+            SaveCurrentScanInfo.currentTags = tags;
+            SaveCurrentScanInfo.ions = CurrentIons;
+            dtgrdtxtDbHits.Visibility = tags.Any(t => t.DatabaseHits != null) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Hidden;
+            dtgridsequences.ItemsSource = tags;
+            dtgridsequences.DataContext = tags;
+            dtgridsequences.Visibility = System.Windows.Visibility.Visible;
+            btnMatch.IsEnabled = true;
+            txtMatchSequence.IsEnabled = true;
+            btnFindAA.Visibility = System.Windows.Visibility.Hidden;
+        }
+
+        private void CompleteAutoScanValidateLoad(SearchResult sr)
+        {
+            if (sr == null)
+                return;
+
+            try
+            {
+                ShowAutoScanValidateTags(sr);
+            }
+            catch (Exception ex)
+            {
+                App.Laststacktrace = ex.StackTrace;
+            }
+
+            // Confirm looks the row up by this label, which for a merge group lists every member.
+            if (!string.IsNullOrEmpty(sr.ScanNumbers))
+                currentparent.ScanNumber = sr.ScanNumbers;
+
+            // The Validate worker has not filled the tab yet; its completion handler annotates instead.
+            if (autoScanValidateTabPending)
+                return;
+
+            if (string.IsNullOrEmpty(lblExperimentalMass.Text))
+                lblExperimentalMass.Text = Convert.ToString(Math.Round(sr.ParentMass, 4));
+
+            RefreshAutoScanValidateAnnotation(sr);
+        }
+
+        private void RefreshAutoScanValidateAnnotation(SearchResult sr)
+        {
+            if (txtValidateSequenceWithSpectrum == null)
+                return;
+
+            if (string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
+            {
+                var restored = ConstructAutoScanValidateSequence(sr);
+                if (!string.IsNullOrEmpty(restored))
+                {
+                    BindProteintSequence(restored);
+                    try { CalculateTheoreticalMass(restored); } catch { }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
+                AnnotateValidatedAutoScanSpectrum(sr, txtValidateSequenceWithSpectrum.Text);
+        }
+
+        private static List<int> ParseAutoScanScanNumbers(string scanNumbers)
+        {
+            var scans = new List<int>();
+            if (string.IsNullOrWhiteSpace(scanNumbers))
+                return scans;
+
+            foreach (var part in scanNumbers.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int scan;
+                if (int.TryParse(part.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out scan) && scan > 0 && !scans.Contains(scan))
+                    scans.Add(scan);
+            }
+            return scans;
+        }
+
+        private List<SpectrumInfo> LoadAutoScanSpectraFromProvider(List<int> scanNumbers)
+        {
+            var spectra = new List<SpectrumInfo>();
+            if (MainPointProvider == null || scanNumbers == null)
+                return spectra;
+
+            lock (MainPointProvider)
+            {
+                foreach (var scan in scanNumbers)
+                {
+                    try
+                    {
+                        if (!MainPointProvider.Contains(scan) && !MainPointProvider.ScanExists(scan))
+                            continue;
+
+                        spectra.Add(new SpectrumInfo
+                        {
+                            ScanNumber = scan,
+                            RetentionTime = MainPointProvider.RetentionTime(scan),
+                            Title = MainPointProvider.Title(scan),
+                            MsLevel = MainPointProvider.MsLevel(scan)
+                        });
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            return spectra;
+        }
+
+        private List<SpectrumInfo> ResolveAutoScanSpectra(SearchResult sr, out string fallbackNote)
+        {
+            fallbackNote = null;
+            var requested = ParseAutoScanScanNumbers(sr != null ? sr.ScanNumbers : null);
+            var fromResult = new List<SpectrumInfo>();
+            if (sr != null && sr.allspectrums != null)
+            {
+                foreach (var spec in sr.allspectrums)
+                {
+                    if (spec != null)
+                        fromResult.Add(spec);
+                }
+            }
+
+            if (requested.Count > 1)
+            {
+                var resultHasAll = requested.All(scan => fromResult.Any(spec => spec.ScanNumber == scan));
+                if (resultHasAll)
+                    return requested.Select(scan => fromResult.First(spec => spec.ScanNumber == scan)).ToList();
+
+                var fromFile = LoadAutoScanSpectraFromProvider(requested);
+                if (fromFile.Count > 1)
+                    return fromFile;
+
+                if (fromFile.Count == 1)
+                {
+                    fallbackNote = "Merged spectrum unavailable; loaded scan " + fromFile[0].ScanNumber + ".";
+                    return fromFile;
+                }
+
+                if (fromResult.Count > 0)
+                {
+                    fallbackNote = "Merged spectrum unavailable; loaded scan " + fromResult[0].ScanNumber + ".";
+                    return new List<SpectrumInfo> { fromResult[0] };
+                }
+
+                fallbackNote = "Merged spectrum unavailable; loaded scan " + requested[0] + ".";
+                return new List<SpectrumInfo> { new SpectrumInfo { ScanNumber = requested[0] } };
+            }
+
+            if (requested.Count == 1)
+            {
+                var match = fromResult.FirstOrDefault(spec => spec.ScanNumber == requested[0]);
+                if (match != null)
+                    return new List<SpectrumInfo> { match };
+                return new List<SpectrumInfo> { new SpectrumInfo { ScanNumber = requested[0] } };
+            }
+
+            return fromResult;
+        }
+
+        private bool SpectrumShowsAutoScanResult(SearchResult sr)
+        {
+            var scan = GetAutoScanValidateScan(sr);
+            if (scan <= 0 || txtScanNum == null)
+                return false;
+
+            if (MainPointProvider == null && string.Equals(txtScanNum.Text, "Merged", StringComparison.OrdinalIgnoreCase))
+                return true;
+            return txtScanNum.Text == scan.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Load an Auto Scan row into the Spectrum pane using the same display path as scan navigation.
+        /// </summary>
+        private bool LoadAutoScanResultSpectrum(SearchResult sr, bool fromValidate)
+        {
+            if (sr == null)
+                return false;
+
+            if (fromValidate)
+            {
+                var scan = GetAutoScanValidateScan(sr);
+                var hasFile = MainPointProvider != null;
+                if (hasFile ? (scan <= 0 || !(MainPointProvider.ScanExists(scan) || MainPointProvider.Contains(scan)))
+                            : (sr.allspectrums == null || sr.allspectrums.Count == 0))
+                    return false;
+
+                // Validate must keep the constructed peptide on the Validate tab.
+                // fromautoscan would run a tag search and then overwrite that peptide.
+                fromautoscan = false;
+                fromvalidateautoscan = true;
+                fromautovalidate = true;
+                autoScanValidateLoadPending = true;
+
+                if (hasFile)
+                {
+                    NavigateToScan(scan);
+                }
+                else
+                {
+                    SetActivationTypes(sr);
+                    DisplayNewSpectrumNoFile(sr);
+                }
+                return true;
+            }
+
+            autoScanValidateLoadPending = false;
+            parentmassmerge = true;
+            fromautoscan = true;
+
+            try
+            {
+                if (sr.AnchorTag != null && !string.IsNullOrEmpty(sr.AnchorTag.Sequence))
+                    SequenceforAutoScan = sr.AnchorTag.Sequence;
+                else if (!string.IsNullOrEmpty(sr.TagForTopProtein))
+                    SequenceforAutoScan = sr.TagForTopProtein;
+            }
+            catch
+            {
+            }
+
+            if (MainPointProvider == null)
+            {
+                if (sr.allspectrums != null && sr.allspectrums.Count > 0)
+                {
+                    SetActivationTypes(sr);
+                    DisplayNewSpectrumNoFile(sr);
+                    return true;
+                }
+                return false;
+            }
+
+            string fallbackNote;
+            var spectra = ResolveAutoScanSpectra(sr, out fallbackNote);
+            if (spectra == null || spectra.Count == 0)
+                return false;
+
+            if (!string.IsNullOrEmpty(fallbackNote) && lblAutoScanNumberofScans != null)
+                lblAutoScanNumberofScans.Content = fallbackNote;
+
+            if (spectra.Count == 1)
+            {
+                float rt;
+                lock (MainPointProvider)
+                {
+                    rt = MainPointProvider.RetentionTime(spectra[0].ScanNumber);
+                }
+                DisplayNewSpectrum(rt);
+            }
+            else
+            {
+                DisplayNewSpectrum(spectra);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Sequence the Validate tab proposes for an Auto Scan hit, including any modifications it assigns.
+        /// </summary>
+        private static string BuildAutoScanValidateSequence(SearchResult searchResult, out Dictionary<double, double> crntmnmonomasses, out List<PossibleModSequences.PossibleMods> psdms)
+        {
+            crntmnmonomasses = new Dictionary<double, double>();
+            if (searchResult.CurntIons != null)
+            {
+                foreach (var crnt in searchResult.CurntIons)
+                {
+                    if (crnt == null)
+                        continue;
+                    if (!crntmnmonomasses.ContainsKey(crnt.MonoMass))
+                        crntmnmonomasses.Add(crnt.MonoMass, crnt.Intensity);
+                }
+            }
+
+            psdms = new List<PossibleModSequences.PossibleMods>();
+            string sequenceText;
+            try
+            {
+                sequenceText = PossibleModSequences.ValidateProteinSequence(searchResult, AminoAcidHelpers.AminoAcids, searchResult.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, false, AutoScanActivation(searchResult, "CID"));
+            }
+            catch
+            {
+                sequenceText = string.Empty;
+            }
+
+            if (string.IsNullOrEmpty(sequenceText))
+                sequenceText = ConstructAutoScanValidateSequence(searchResult);
+            return sequenceText;
+        }
+
+        private static string ConstructAutoScanValidateSequence(SearchResult searchResult)
+        {
+            if (searchResult == null)
+                return string.Empty;
+
+            try
+            {
+                if (!string.IsNullOrEmpty(searchResult.Sequence) && searchResult.FittedPeptideStart > 0 && searchResult.FittedPeptideEnd >= searchResult.FittedPeptideStart && searchResult.FittedPeptideEnd <= searchResult.Sequence.Length)
+                    return searchResult.Sequence.Substring(searchResult.FittedPeptideStart - 1, searchResult.FittedPeptideEnd - searchResult.FittedPeptideStart + 1);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                if (!string.IsNullOrEmpty(searchResult.CoveredSequence))
+                    return searchResult.CoveredSequence;
+            }
+            catch
+            {
+            }
+
+            return string.Empty;
+        }
+
+        private void AnnotateValidatedAutoScanSpectrum(SearchResult searchResult, string sequenceText)
+        {
+            if (searchResult == null || string.IsNullOrEmpty(sequenceText))
+                return;
+
+            try
+            {
+                double bandyionpercent = 0;
+                List<double> monos = null;
+                if (CurrentMonoMasses != null && CurrentMonoMasses.Count > 0)
+                    monos = CurrentMonoMasses.Select(a => Convert.ToDouble(a.XValue)).ToList();
+                else if (searchResult.CurntIons != null && searchResult.CurntIons.Count > 0)
+                    monos = searchResult.CurntIons.Select(a => a.MonoMass).ToList();
+
+                if (monos != null && monos.Count > 0)
+                    BindBandYIons(sequenceText, ref bandyionpercent, searchResult.ParentMass, monos);
+
+                searchResult.BandYIonPercent = bandyionpercent;
+                btnShowBions_Click(null, null);
+                btnShowYions_Click(null, null);
+
+                if (searchResult.InternalMT != null && searchResult.InternalMT.Count > 0)
+                    Drawthesequence(searchResult);
+            }
+            catch
+            {
+            }
+        }
+
+        private SearchResult SearchResultFromRowButton(object sender, RoutedEventArgs e)
+        {
+            var fromSender = sender as FrameworkElement;
+            if (fromSender != null && fromSender.DataContext is SearchResult)
+                return (SearchResult)fromSender.DataContext;
+
+            var fromSource = e != null ? e.Source as FrameworkElement : null;
+            if (fromSource != null && fromSource.DataContext is SearchResult)
+                return (SearchResult)fromSource.DataContext;
+
+            return dtgridSearchResults != null ? dtgridSearchResults.SelectedItem as SearchResult : null;
+        }
+
+        private void EnsureSearchResultIons(SearchResult result)
+        {
+            if (result == null)
+                return;
+            if (result.CurntIons != null && result.CurntIons.Count > 0)
+                return;
+
+            result.CurntIons = new List<Cluster>();
+            if (MainPointProvider == null || string.IsNullOrWhiteSpace(result.ScanNumbers))
+                return;
+
+            var maxZ = result.ParentZ > 0 ? result.ParentZ : 40;
+            foreach (var part in result.ScanNumbers.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int scan;
+                if (!int.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out scan))
+                    continue;
+                try
+                {
+                    var ions = MainPointProvider.DetectIons(scan, 1, maxZ);
+                    if (ions != null)
+                        result.CurntIons.AddRange(ions);
+                }
+                catch
+                {
+                }
+            }
+        }
 
         private void btnColorValidate_Click(object sender, RoutedEventArgs e)
         {
@@ -17548,29 +17867,57 @@ namespace MSViewer
 
             try
             {
-                // Grab the datacontext for the bound parent row
-                currentResult = (((FrameworkElement)e.Source).BindingGroup.Owner as FrameworkElement).DataContext as SearchResult;
+                currentResult = GetAutoScanResultFromClick(sender);
+                if (currentResult == null)
+                    currentResult = SearchResultFromRowButton(sender, e);
+                if (currentResult == null)
+                    return;
 
-                tbValidate.DataContext = ((System.Windows.FrameworkElement)e.Source).DataContext as SearchResult;  // set the context of the tab to the selected SearchResult
+                validatingAutoScanResult = currentResult;
+                autoScanValidateActivationResult = currentResult;
+                autoScanValidateLoadPending = false;
+                if (dtgridSearchResults != null)
+                    dtgridSearchResults.SelectedItem = currentResult;
 
-                SetActivationTypes(currentResult);
+                tbValidate.DataContext = currentResult;
+
+                try
+                {
+                    SetActivationTypes(currentResult);
+                }
+                catch
+                {
+                }
 
                 fromautoscanvalidate = true;
                 fromautovalidate = true;
+
+                // Load immediately so a later Validate-tab failure cannot leave the previous scan on screen.
+                autoScanValidateTabPending = true;
+                LoadAutoScanResultSpectrum(currentResult, true);
+
                 var bgworkercolorvalidate = new BackgroundWorker();
                 bgworkercolorvalidate.DoWork += bgworkercolorvalidate_DoWork;
-                bgworkercolorvalidate.RunWorkerCompleted += bgworkercolorvalidate_RunWorkerCompleted;
 
+                bgworkercolorvalidate.RunWorkerCompleted += (s, args) => CompleteAutoScanValidate(currentResult);
                 bgworkercolorvalidate.RunWorkerAsync(currentResult);
             }
             catch (Exception ex)
             {
                 string stacktrace = ex.StackTrace;
-                if (currentResult != null) stacktrace += "\nSequence Tag: " + currentResult.Sequence + "\t Scan Number: " + scannumbers + "\t Description: " + currentResult.Description;
+                if (currentResult != null) stacktrace += "\nSequence Tag: " + currentResult.Sequence + "\t Scan Number: " + currentResult.ScanNumbers + "\t Description: " + currentResult.Description;
 
                 App.Laststacktrace = stacktrace;
-                Action throwException = () => { throw ex; };
-                Dispatcher.CurrentDispatcher.BeginInvoke(throwException);
+                System.Windows.MessageBox.Show("Validate failed: " + ex.Message, "Validate", MessageBoxButton.OK, MessageBoxImage.Warning);
+                autoScanValidateTabPending = false;
+                try
+                {
+                    if (currentResult != null)
+                        LoadAutoScanResultSpectrum(currentResult, true);
+                }
+                catch
+                {
+                }
             }
         }
 
@@ -17581,54 +17928,33 @@ namespace MSViewer
         {
             DechargerVM.ActivationType = string.Empty;
             App.ActivationType = string.Empty;
+            if (currentResult == null || currentResult.allspectrums == null)
+                return;
             for (int i = 0; i < currentResult.allspectrums.Count; i++)
             {
+                if (currentResult.allspectrums[i] == null)
+                    continue;
                 DechargerVM.ActivationType += "," + currentResult.allspectrums[i].Activation;
                 App.ActivationType += "," + currentResult.allspectrums[i].Activation;
             }
         }
 
-        private void bgworkercolorvalidate_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
+        private void CompleteAutoScanValidate(SearchResult item)
         {
             Dispatcher.Invoke((Action)(() =>
             {
-                if (dtgridSearchResults.SelectedItem is SearchResult && (SearchResult)dtgridSearchResults.SelectedItem != null)
-                {
-                    bsyAutoScanTopProteinResults.IsBusy = false;
-                    var item = dtgridSearchResults.SelectedItem as SearchResult;
+                bsyAutoScanTopProteinResults.IsBusy = false;
+                if (item == null || !ReferenceEquals(item, validatingAutoScanResult))
+                    return;
 
-                    var filename = App.FileName;
+                autoScanValidateTabPending = false;
+                if (autoScanValidateLoadPending)
+                    return; // CompleteAutoScanValidateLoad finishes once the spectrum is shown.
 
-                    if (item.ScanNumbers == App.ScanNumber) return;
-
-                    if ((item as SearchResult).ScanNumbers.Contains(","))
-                    {
-                        fromvalidateautoscan = true;
-                        if (filename != null)
-                        {
-                            DisplayNewSpectrum((item as SearchResult).allspectrums);
-                        }
-                        else if (DechargerVM.WorkspaceFilename != null)
-                        {
-                            DisplayNewSpectrumNoFile(dtgridSearchResults.SelectedItem as SearchResult);
-                        }
-                    }
-                    else
-                    {
-                        fromvalidateautoscan = true;
-
-                        //if (MainWindow.MainViewModel.CurrentFilesLoaded.Contains(MainWindow.MainViewModel.SpectralDataFilename) && MainPointProvider != null)
-                        if (filename != null)
-                        {
-                            var rt = MainPointProvider.RetentionTime(Convert.ToInt32((item as SearchResult).ScanNumbers));
-                            DisplayNewSpectrum(rt);
-                        }
-                        else if (DechargerVM.WorkspaceFilename != null)
-                        {
-                            DisplayNewSpectrumNoFile(dtgridSearchResults.SelectedItem as SearchResult);
-                        }
-                    }
-                }
+                if (SpectrumShowsAutoScanResult(item))
+                    RefreshAutoScanValidateAnnotation(item);
+                else
+                    LoadAutoScanResultSpectrum(item, true);
             }));
         }
 
@@ -17639,53 +17965,62 @@ namespace MSViewer
 
             Dispatcher.Invoke((Action)(() =>
             {
-                // Dispatcher.Invoke((Action)(() =>
-                // {
+                var searchResult = e.Argument as SearchResult;
+                if (searchResult == null)
+                    return;
+
                 bsyAutoScanTopProteinResults.IsBusy = true;
-                // }));
+                EnsureSearchResultIons(searchResult);
 
-                var searchResult = dtgridSearchResults.SelectedItem as SearchResult;
-                Dictionary<double, double> crntmnmonomasses = new Dictionary<double, double>();
-                //bsyAutoScanTopProteinResults.IsBusy = true;
-                //bsyAutoScanTopProteinResults.Content = "Validating";
-                //List<Cluster> crntmns = new List<Cluster>();
-                //var sqssearch = dtgridSearchResults.SelectedItem as SearchResult;
-
-                //var scannumbers = sqssearch.ScanNumbers.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-
-                ///crntmnmonomasses = FindCrntMonos(scannumbers, sqssearch.ParentZ, dtgridSearchResults.SelectedItem as SequenceSearch); //Get all the current monomasses
-
-                //var protein = dtgridSearchResults.SelectedItem as SearchResult;
-
-                foreach (var crnt in searchResult.CurntIons)
+                try
                 {
-                    crntmnmonomasses.Add(crnt.MonoMass, crnt.Intensity);
+                    List<PossibleModSequences.PossibleMods> psdms;
+                    Dictionary<double, double> crntmnmonomasses;
+                    string SequenceText = BuildAutoScanValidateSequence(searchResult, out crntmnmonomasses, out psdms);
+
+                    txtbxValidateTabAccession.Text = searchResult.Accession ?? string.Empty;
+                    lblExperimentalMass.Text = Convert.ToString(Math.Round(searchResult.ParentMass, 4));
+                    txtbxSequenceScanNumbers.Text = searchResult.ScanNumbers;
+                    txtbxSequenceParentZs.Text = searchResult.Parentz_s;
+
+                    CurrentValidatedSequence = searchResult;
+                    txtbxSequenceSet.Text = searchResult.Sequence ?? string.Empty;
+                    BindProteintSequence(SequenceText ?? string.Empty);
+                    BindtoValidatedSequences(psdms);
+                    if (!string.IsNullOrEmpty(SequenceText))
+                    {
+                        try
+                        {
+                            CalculateTheoreticalMass(SequenceText);
+                        }
+                        catch
+                        {
+                        }
+
+                        double bandyionpercent = 0;
+                        try
+                        {
+                            BindBandYIons(SequenceText, ref bandyionpercent, searchResult.ParentMass, crntmnmonomasses.Select(a => a.Key).ToList());
+                            searchResult.BandYIonPercent = bandyionpercent;
+                        }
+                        catch
+                        {
+                        }
+                    }
+
+                    tbValidate.Focus();
                 }
-
-                List<PossibleModSequences.PossibleMods> psdms = new List<PossibleModSequences.PossibleMods>();
-                string SequenceText = PossibleModSequences.ValidateProteinSequence(searchResult, AminoAcidHelpers.AminoAcids, searchResult.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms);
-                txtbxValidateTabAccession.Text = searchResult.Accession;
-
-                lblExperimentalMass.Text = Convert.ToString(Math.Round(searchResult.ParentMass, 4));
-
-                txtbxSequenceScanNumbers.Text = (dtgridSearchResults.SelectedItem as SearchResult).ScanNumbers;
-                txtbxSequenceParentZs.Text = (dtgridSearchResults.SelectedItem as SearchResult).Parentz_s;
-
-                CurrentValidatedSequence = searchResult;
-                txtbxSequenceSet.Text = searchResult.Sequence;
-                BindProteintSequence(SequenceText);
-                BindtoValidatedSequences(psdms);
-                CalculateTheoreticalMass(SequenceText);
-                double bandyionpercent = 0;
-
-                BindBandYIons(SequenceText, ref bandyionpercent, searchResult.ParentMass, crntmnmonomasses.Select(a => a.Key).ToList()); ///protein.CurntIons.Select(a => a.MonoMass).ToList());
-
-                //BindBandYIons(SequenceText, ref bandyionpercent, searchResult.ParentMass, searchResult.CurntIons.Select(a => a.MonoMass).ToList());  // Possible conflict to review
-                ((SearchResult)dtgridSearchResults.SelectedItem).BandYIonPercent = bandyionpercent;
-                //Dispatcher.Invoke((Action)(() =>
-                //{
-                tbValidate.Focus();
-                //}));
+                catch (Exception ex)
+                {
+                    App.Laststacktrace = ex.StackTrace;
+                    try
+                    {
+                        tbValidate.Focus();
+                    }
+                    catch
+                    {
+                    }
+                }
             }));
         }
 
@@ -17697,8 +18032,11 @@ namespace MSViewer
         /// <returns></returns>
         private Dictionary<double, double> FindCrntMonos(SearchResult sqssearch)
         {
+            if (sqssearch == null || string.IsNullOrWhiteSpace(sqssearch.ScanNumbers))
+                return new Dictionary<double, double>();
+
             string[] ScanNumbers = sqssearch.ScanNumbers.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-            int ParentZ = sqssearch.ParentZ;
+            int ParentZ = sqssearch.ParentZ > 0 ? sqssearch.ParentZ : 40;
 
             //if (MainWindow.MainViewModel.SpectralDataFilename != null)
             if (MainWindow.MainViewModel.CurrentFilesLoaded.Contains(MainWindow.MainViewModel.SpectralDataFilename) && MainPointProvider != null)
@@ -17716,6 +18054,8 @@ namespace MSViewer
                 var consolidatedions = SignalProcessor.ConsolidateIons(crntmns);
 
                 crntmns = consolidatedions.ToList();
+                if (sqssearch.CurntIons == null || sqssearch.CurntIons.Count == 0)
+                    sqssearch.CurntIons = crntmns;
 
                 foreach (var anIon in crntmns.OrderByDescending(i => i.Score))
                 {
@@ -17734,15 +18074,16 @@ namespace MSViewer
             }
             else if (MainWindow.MainViewModel.WorkspaceFilename != null) ///If there is a XMLFile loaded
             {
-                if (sqssearch != null) ///
+                Dictionary<double, double> crntmonomasses = new Dictionary<double, double>();
+                if (sqssearch.CurntIons != null)
                 {
-                    Dictionary<double, double> crntmonomasses = new Dictionary<double, double>();
                     foreach (var crntions in sqssearch.CurntIons)
                     {
-                        crntmonomasses.Add(crntions.MonoMass, crntions.Intensity);
+                        if (crntions != null && !crntmonomasses.ContainsKey(crntions.MonoMass))
+                            crntmonomasses.Add(crntions.MonoMass, crntions.Intensity);
                     }
-                    return crntmonomasses;
                 }
+                return crntmonomasses;
             }
             return new Dictionary<double, double>();
         }
@@ -18242,14 +18583,12 @@ namespace MSViewer
         {
             if (App.Log != null && Properties.Settings.Default.DebugLoggingEnabled) App.Log.WriteEntry("Executing Method " + System.Reflection.MethodBase.GetCurrentMethod().Name, EventLogEntryType.Information);
 
-            // Add a new Curation object to the current search result
-            if (e != null && ((System.Windows.FrameworkElement)e.Source).DataContext is SearchResult)
-            {
-                AddConfirmation(((System.Windows.FrameworkElement)e.Source).DataContext as SearchResult, null, true);
-            }
+            var resultToConfirm = SearchResultFromRowButton(sender, e);
+            if (resultToConfirm != null)
+                AddConfirmation(resultToConfirm, null, true);
         }
 
-        private void AddConfirmation(SearchResult resultToConfirm, string sequenceWithMods = null, bool fromautoscan = false)
+        private void AddConfirmation(SearchResult resultToConfirm, string sequenceWithMods = null, bool fromautoscan = false, double experimentalMass = 0)
         {
             //if (App.Log != null && Properties.Settings.Default.DebugLoggingEnabled) App.Log.WriteEntry("Executing Method " + System.Reflection.MethodBase.GetCurrentMethod().Name, EventLogEntryType.Information);
 
@@ -18273,15 +18612,24 @@ namespace MSViewer
                 {
                     //if (App.Log != null && Properties.Settings.Default.DebugLoggingEnabled) App.Log.WriteEntry("resultToConfirm.ScanNumbers is" + (resultToConfirm.ScanNumbers == null ? "" : " not") + " null", EventLogEntryType.Information);
 
-                    lblExperimentalMass.Text = Convert.ToString(Math.Round(ParentMass, 4));
+                    EnsureSearchResultIons(resultToConfirm);
+                    lblExperimentalMass.Text = Convert.ToString(Math.Round(resultToConfirm.ParentMass, 4));
                     Dictionary<double, double> crntmnmonomasses = new Dictionary<double, double>();
 
                     string[] scnnmbs = resultToConfirm.ScanNumbers.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
 
-                    crntmnmonomasses = FindCrntMonos(resultToConfirm);
-
                     List<PossibleModSequences.PossibleMods> psdms = new List<PossibleModSequences.PossibleMods>();
-                    string SequenceText = PossibleModSequences.ValidateProteinSequence(resultToConfirm, AminoAcidHelpers.AminoAcids, resultToConfirm.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, fromautoscan);
+                    string SequenceText;
+                    if (fromautoscan)
+                    {
+                        // Confirm the same sequence, with modifications, that Validate would show for this hit.
+                        SequenceText = BuildAutoScanValidateSequence(resultToConfirm, out crntmnmonomasses, out psdms);
+                    }
+                    else
+                    {
+                        crntmnmonomasses = FindCrntMonos(resultToConfirm);
+                        SequenceText = PossibleModSequences.ValidateProteinSequence(resultToConfirm, AminoAcidHelpers.AminoAcids, resultToConfirm.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, false, AutoScanActivation(resultToConfirm, "CID"));
+                    }
 
                     //resultToConfirm.DeltaMass = resultToConfirm.ParentMass - Math.Round(CalculateBYCZIons.sequencelengthwithmodifications(SequenceText) + Molecules.Water, 5);
 
@@ -18295,15 +18643,17 @@ namespace MSViewer
 
                     List<SearchResult> VerifiedSequences = new List<SearchResult>();
 
-                    var proteinmonomasses = resultToConfirm.CurntIons.Select(a => a.MonoMass).ToList();
+                    var proteinmonomasses = resultToConfirm.CurntIons != null
+                        ? resultToConfirm.CurntIons.Select(a => a.MonoMass).ToList()
+                        : new List<double>();
 
-                    var bandyions = CalculateBYCZIons.CalculateBYCZIon(resultToConfirm.ValidatedSequence, proteinmonomasses, resultToConfirm.ParentMass, CurrentSpectrum.Activation, App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
+                    var bandyions = CalculateBYCZIons.CalculateBYCZIon(resultToConfirm.ValidatedSequence, proteinmonomasses, resultToConfirm.ParentMass, AutoScanActivation(resultToConfirm, CurrentSpectrum.Activation), App.AllValidationModifications, Properties.Settings.Default.MatchTolerancePPM, AminoAcidHelpers.AminoAcids);
 
                     double bandyionpercent = Math.Round(((double)bandyions.Count(a => a.yioncolor || a.bioncolor) / (double)bandyions.Count) * 100, 2);
 
                     List<SearchResult> localsequencesearches = new List<SearchResult>();
 
-                    var localsearchresult = DechargerVM.SearchResults.First(a => a.ScanNumbers == currentparent.ScanNumber);
+                    var localsearchresult = DechargerVM.SearchResults.FirstOrDefault(a => a.ScanNumbers == currentparent.ScanNumber) ?? resultToConfirm;
 
                     localsearchresult.BandYIonPercent = bandyionpercent;
                     //localsearchresult.DeltaMass =
@@ -18333,9 +18683,9 @@ namespace MSViewer
                     IsValid = true,
                     ValidatedSequence = sequenceWithMods ?? resultToConfirm.ValidatedSequence, //.Sequence, // txtValidateSequenceWithSpectrum.Text,
                     Accession = resultToConfirm.Accession,  // start with the AutoScan values, but keep separate to allow editing
-                    Description = resultToConfirm.Description
+                    Description = resultToConfirm.Description,
+                    ParentMass = experimentalMass > 0 ? experimentalMass : resultToConfirm.ParentMass
                     //BandYIonPercent = 0,
-                    //ParentMass = 0
                 });
             }
             catch (Exception ex)
@@ -18465,7 +18815,12 @@ namespace MSViewer
                         if (messageboxresult == MessageBoxResult.No) return;  // do nothing!
                     }
 
-                    AddConfirmation(theSearchResult, txtValidateSequenceWithSpectrum.Text);
+                    // Read the mass Validate is showing before AddConfirmation overwrites the label.
+                    double experimentalMass;
+                    if (!double.TryParse(lblExperimentalMass.Text, out experimentalMass))
+                        experimentalMass = 0;
+
+                    AddConfirmation(theSearchResult, txtValidateSequenceWithSpectrum.Text, false, experimentalMass);
                 }
         }
 
@@ -18476,7 +18831,9 @@ namespace MSViewer
         {
             Dispatcher.Invoke((Action)(() =>
             {
-                var resultToConfirm = DechargerVM.SearchResults.First(a => a.ScanNumbers == currentparent.ScanNumber);
+                var resultToConfirm = DechargerVM.SearchResults.FirstOrDefault(a => a.ScanNumbers == currentparent.ScanNumber);
+                if (resultToConfirm == null)
+                    return;
 
                 //sqssconfirmed.Add(currentparent.ScanNumber);
                 //SearchResult temporarysqssrch = new SearchResult();
@@ -18523,6 +18880,7 @@ namespace MSViewer
                     ValidatedSequence = resultToConfirm.Sequence, // txtValidateSequenceWithSpectrum.Text,
                     Accession = resultToConfirm.Accession,  // start with the AutoScan values, but keep separate to allow editing
                     Description = resultToConfirm.Description,
+                    ParentMass = resultToConfirm.ParentMass,
                 });
 
                 DechargerVM.ConfirmedSequencesView.Refresh();  // this is cheating, it should be handled by a property changed notification
@@ -18566,6 +18924,8 @@ namespace MSViewer
                     }
 
                     string SequenceText = PossibleModSequences.ValidateProteinSequence(protein, AminoAcidHelpers.AminoAcids, protein.ParentMass, crntmnmonomasses, Properties.Settings.Default.HaveKnownMods, ref psdms, false, CurrentSpectrum.Activation);
+                    if (string.IsNullOrEmpty(SequenceText) && txtValidateSequenceWithSpectrum != null && !string.IsNullOrEmpty(txtValidateSequenceWithSpectrum.Text))
+                        return;
                     Dispatcher.Invoke((Action)(() =>
                     {
                         BindProteintSequence(SequenceText);
@@ -19097,11 +19457,12 @@ namespace MSViewer
             {
                 List<string> AllHeaders = new List<string>();
                 AllHeaders.Add("b-H2O");
-                AllHeaders.Add("b Ions");
-                AllHeaders.Add("bIon #");
+                var czExport = IsCzSeries(dtgridBandYIons.ItemsSource as List<CalculateBYCZIons.BYCZIons>);
+                AllHeaders.Add(czExport ? "c Ions" : "b Ions");
+                AllHeaders.Add(czExport ? "cIon #" : "bIon #");
                 AllHeaders.Add("Amino Acid");
-                AllHeaders.Add("yIon#");
-                AllHeaders.Add("y Ions");
+                AllHeaders.Add(czExport ? "zIon#" : "yIon#");
+                AllHeaders.Add(czExport ? "z radical Ions" : "y Ions");
                 AllHeaders.Add("y-H2O");
                 AllHeaders.Add("y-NH3");
                 var ListBandYions = dtgridBandYIons.ItemsSource as List<CalculateBYCZIons.BYCZIons>;
@@ -19668,6 +20029,7 @@ namespace MSViewer
                     txtbxSequenceParentZs.Text = (dtgridConfirmedSequences.SelectedItem as SearchResult).Parentz_s;
 
                     CurrentValidatedSequence = protein;
+                    autoScanValidateActivationResult = protein;
                     txtbxSequenceSet.Text = protein.Sequence;
                     BindProteintSequence(SequenceText);
                     BindtoValidatedSequences(psdms);
@@ -19819,7 +20181,9 @@ namespace MSViewer
 
             //  prepare objects for serialization
             SearchSummary sqssearchlst = new SearchSummary();
-            sqssearchlst.VersionNumber = Properties.Settings.Default.SequenceSearchFileVersion;
+            // Stamp the format this build writes. Do not read User-scoped
+            // SequenceSearchFileVersion: an upgraded user.config can keep that at 3.
+            sqssearchlst.VersionNumber = SsrWorkspaceFormat.SaveVersion;
             sqssearchlst.SearchResults = DechargerVM.SearchResults;  //new ObservableCollection<SearchResult>(GenerateSearchResults()); //Get the SequenceSearch list generated for AutoScan results
             sqssearchlst.SpectralDataFilename = DechargerVM.SpectralDataFilename;
             sqssearchlst.SpectralDataFileHash = DechargerVM.SpectralDataFileHash;
@@ -20374,37 +20738,6 @@ namespace MSViewer
         public string Index { get; set; }
         public double StartScore { get; set; }
         public double EndScore { get; set; }
-    }
-
-    public class InitialAA
-    {
-        public string Name { get; set; }
-        public float Delta { get; set; }
-        public float StartDelta { get; set; }
-        public double Start { get; set; }
-        public double End { get; set; }
-        public string Index { get; set; }
-        public float EndDelta { get; set; }
-
-        public string NameIndex
-        {
-            get
-            {
-                return Convert.ToString(Start) + Convert.ToString(End);
-            }
-            //set;
-        }
-
-        //public List<double> StartValues { get; set; }
-        //public List<double> EndValues { get; set; }
-        //public List<float> StartDeltaValues { get; set; }
-        //public List<float> EndDeltaValues { get; set; }
-        public override string ToString()
-        { return "Seq: " + Name + "; Start: " + Start.ToString("0.00") + "; End: " + End.ToString("0.00"); }
-
-        public double AverageMonoMassIntensity { get; set; }
-
-        public double SumofMonoMassIntensities { get; set; }
     }
 
     public enum Colour

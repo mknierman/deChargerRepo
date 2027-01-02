@@ -1638,6 +1638,30 @@ U	306.0252""")]
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.5")]
+        public double AutoMergePrecursorToleranceDa {
+            get {
+                return ((double)(this["AutoMergePrecursorToleranceDa"]));
+            }
+            set {
+                this["AutoMergePrecursorToleranceDa"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("5")]
+        public double AutoMergeRetentionTimeWindowMin {
+            get {
+                return ((double)(this["AutoMergeRetentionTimeWindowMin"]));
+            }
+            set {
+                this["AutoMergeRetentionTimeWindowMin"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("True")]
         public bool ExpressSearch {
             get {
@@ -1762,7 +1786,7 @@ U	306.0252""")]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<ArrayOfString xmlns:xsd=\"http://www.w3." +
             "org/2001/XMLSchema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n  <s" +
-            "tring>10</string>\r\n  <string>5</string>\r\n</ArrayOfString>")]
+            "tring>15</string>\r\n  <string>5</string>\r\n</ArrayOfString>")]
         public global::System.Collections.Specialized.StringCollection MassTolerancePPMBasedonFileType {
             get {
                 return ((global::System.Collections.Specialized.StringCollection)(this["MassTolerancePPMBasedonFileType"]));
@@ -1781,6 +1805,42 @@ U	306.0252""")]
             }
             set {
                 this["IsotopeTable"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0")]
+        public int AutoScanMaxThreads {
+            get {
+                return ((int)(this["AutoScanMaxThreads"]));
+            }
+            set {
+                this["AutoScanMaxThreads"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("600")]
+        public double AutoScanMinPrecursorMass {
+            get {
+                return ((double)(this["AutoScanMinPrecursorMass"]));
+            }
+            set {
+                this["AutoScanMinPrecursorMass"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool AutoScanSkipCharge1 {
+            get {
+                return ((bool)(this["AutoScanSkipCharge1"]));
+            }
+            set {
+                this["AutoScanSkipCharge1"] = value;
             }
         }
     }

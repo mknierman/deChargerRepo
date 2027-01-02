@@ -312,12 +312,20 @@ namespace MSViewer
             SearchResults = new ObservableCollection<SearchResult>();
 
             ProteinView = CollectionViewSource.GetDefaultView(SearchResults);
-            ProteinView.Filter = p => (p as SearchResult).IsAutoScanIdentified;
+            ProteinView.Filter = p =>
+            {
+                var result = p as SearchResult;
+                return result != null && (result.IsAutoScanIdentified || !string.IsNullOrEmpty(result.AutoScanStatus));
+            };
             ProteinView.SortDescriptions.Add(new SortDescription("IsConfirmed", ListSortDirection.Ascending));
             ProteinView.SortDescriptions.Add(new SortDescription("YellowandGreenTagHits", ListSortDirection.Descending));
 
             DenovoView = (CollectionView)new CollectionViewSource { Source = SearchResults }.View;
-            DenovoView.Filter = p => (p as SearchResult).IsAutoScanIdentified == false;
+            DenovoView.Filter = p =>
+            {
+                var result = p as SearchResult;
+                return result != null && result.IsAutoScanIdentified == false && string.IsNullOrEmpty(result.AutoScanStatus);
+            };
 
             ConfirmedSequencesView = (CollectionView)new CollectionViewSource { Source = SearchResults }.View;
             ConfirmedSequencesView.Filter = p => (p as SearchResult).Curations.Any(x => x.IsValid);            
